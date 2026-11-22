@@ -1,0 +1,6 @@
+{
+  "name": "InnoWear IEMS",
+  "description": "InnoWear Integrated Enterprise Management System — Secure CEO control centre, ZMW business configuration, and role-based cloud foundation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
