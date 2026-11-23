@@ -4,7 +4,10 @@ import type { BusinessSettings, DepartmentId } from '../types.ts';
 import { formatZmw } from '../lib/api.ts';
 
 interface DepartmentModuleViewProps {
-  department: Exclude<DepartmentId, 'overview' | 'settings' | 'employees' | 'notifications'>;
+  department: Exclude<
+    DepartmentId,
+    'overview' | 'pos' | 'inventory' | 'settings' | 'employees' | 'notifications'
+  >;
   settings: BusinessSettings;
   onBack: () => void;
 }
@@ -21,39 +24,12 @@ interface DepartmentBlueprint {
 }
 
 const BLUEPRINTS: Record<
-  Exclude<DepartmentId, 'overview' | 'settings' | 'employees' | 'notifications'>,
+  Exclude<
+    DepartmentId,
+    'overview' | 'pos' | 'inventory' | 'settings' | 'employees' | 'notifications'
+  >,
   DepartmentBlueprint
 > = {
-  pos: {
-    stageLabel: 'Stage 4 · Scheduled',
-    moduleName: 'POS',
-    dashboardFunction: 'Sales and receipts',
-    description:
-      'Counter checkout built for computer, Android, and iPhone with ZMW (K) receipt printing, split tender, discounts, and cashier shift reconciliation.',
-    plannedEntities: [
-      'pos_shifts (cashier_uid, opening_float_zmw, closing_total_zmw)',
-      'sales_orders (receipt_no, subtotal_zmw, vat_zmw, total_zmw)',
-      'sale_line_items (variant_id, qty, unit_price_zmw)',
-    ],
-    roleAccess: 'Owner, Manager & Cashier: Checkout · Owner: Void & refund approval',
-    zmwRule: 'Automatic VAT calculation using your Business Settings tax rate.',
-    offlinePlan: 'Queued offline receipts with idempotent sync keys in Stage 8.',
-  },
-  inventory: {
-    stageLabel: 'Stage 3 · Next Up',
-    moduleName: 'Inventory',
-    dashboardFunction: 'Stock, sizes and colours',
-    description:
-      'Central SKU registry for InnoWear garments, size and colour matrices, Lusaka stock counts, barcode tagging, and low-stock reorder thresholds.',
-    plannedEntities: [
-      'products (sku, category, cost_zmw, retail_zmw)',
-      'product_variants (size, colour, stock_qty, barcode)',
-      'stock_movements (restock, sale_deduction, adjustment)',
-    ],
-    roleAccess: 'Owner & Manager: Full write · Cashier: Read stock availability',
-    zmwRule: 'Unit cost and retail pricing stored in ZMW with margin calculations.',
-    offlinePlan: 'Stock catalog snapshot cached locally; adjustments synced in Stage 8.',
-  },
   crm: {
     stageLabel: 'Stage 5 · Scheduled',
     moduleName: 'CRM',
@@ -74,11 +50,11 @@ const BLUEPRINTS: Record<
     moduleName: 'Accounting',
     dashboardFunction: 'Income and expenses',
     description:
-      'Structured cashbook, operating expenses, gross margin tracking, and Zambia Revenue Authority (ZRA) VAT output and input summaries.',
+      'Structured cashbook, operating expenses, gross margin tracking, and ZMW income and expenditure statements.',
     plannedEntities: [
-      'ledger_entries (type, category, amount_zmw, vat_zmw)',
+      'ledger_entries (type, category, amount_zmw)',
       'expenses (vendor, receipt_ref, approved_by_uid)',
-      'vat_periods (month, output_vat_zmw, net_payable_zmw)',
+      'closing_periods (month, revenue_zmw, net_margin_zmw)',
     ],
     roleAccess: 'Owner: Full financial control · Manager: Expense submission only',
     zmwRule: 'Every ledger entry anchored to ZMW (K) and fiscal year start month.',
@@ -137,11 +113,11 @@ const BLUEPRINTS: Record<
       'Cross-department executive analytics, gross margin reporting, top-performing collections, branch comparisons, and exportable ZMW summaries.',
     plannedEntities: [
       'daily_close_snapshots (sales_zmw, cogs_zmw, gross_margin)',
-      'department_kpis (period, revenue_zmw, tax_zmw)',
+      'department_kpis (period, revenue_zmw, margin_zmw)',
       'sync_outbox (device_id, idempotency_key, sync_state)',
     ],
     roleAccess: 'Owner: Full executive analytics · Manager: Operational reports',
-    zmwRule: 'Multi-period ZMW (K) revenue, tax, and margin exports.',
+    zmwRule: 'Multi-period ZMW (K) revenue, cost, and margin exports.',
     offlinePlan: 'Cached executive snapshots paired with Stage 8 offline sync.',
   },
 };
@@ -191,9 +167,9 @@ export const DepartmentModuleView: React.FC<DepartmentModuleViewProps> = ({
             <p className="mt-1 text-zinc-500">Awaiting department database activation</p>
           </div>
           <div>
-            <p className="text-zinc-500">Tax Baseline</p>
+            <p className="text-zinc-500">Currency Standard</p>
             <p className="mt-1 font-mono-tabular text-base font-semibold text-zinc-200">
-              {settings.taxRatePercent}% VAT
+              {settings.currencyCode} ({settings.currencySymbol})
             </p>
             <p className="mt-1 text-zinc-500">Inherited from Settings</p>
           </div>
@@ -233,7 +209,7 @@ export const DepartmentModuleView: React.FC<DepartmentModuleViewProps> = ({
           </div>
           <div className="border-t border-zinc-800/80 pt-3">
             <h3 className="font-display text-sm font-semibold text-zinc-100">
-              Currency & Tax Enforcement
+              Currency Enforcement
             </h3>
             <p className="mt-1 text-xs text-zinc-400 leading-relaxed">{bp.zmwRule}</p>
           </div>

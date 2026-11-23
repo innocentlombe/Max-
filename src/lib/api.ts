@@ -5,8 +5,24 @@ import type {
   BusinessSettings,
   DashboardPayload,
   PlanningItem,
+  ProductCategory,
+  ProductVariant,
+  ProductWithVariants,
   Profile,
+  SaleWithItems,
+  StockMovementDetail,
 } from '../types.ts';
+
+// Kept strictly in JS memory (never persisted to localStorage/sessionStorage)
+let dashboardUnlockToken: string | null = null;
+
+export function setDashboardUnlockToken(token: string | null): void {
+  dashboardUnlockToken = token;
+}
+
+export function getDashboardUnlockToken(): string | null {
+  return dashboardUnlockToken;
+}
 
 async function getBearerHeaders(): Promise<HeadersInit> {
   const user = auth.currentUser;
@@ -14,10 +30,14 @@ async function getBearerHeaders(): Promise<HeadersInit> {
     throw new Error('No active session. Please sign in.');
   }
   const token = await user.getIdToken();
-  return {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
   };
+  if (dashboardUnlockToken) {
+    headers['X-Dashboard-Unlock'] = dashboardUnlockToken;
+  }
+  return headers;
 }
 
 async function handleResponse<T>(res: Response): Promise<T> {
@@ -43,6 +63,52 @@ export async function fetchSession(): Promise<{ profile: Profile; isOwner: boole
 export async function fetchDashboard(): Promise<DashboardPayload> {
   const headers = await getBearerHeaders();
   const res = await fetch('/api/dashboard', { headers });
+  return handleResponse(res);
+}
+
+export async function fetchDashboardLockStatus(): Promise<{
+  configured: boolean;
+  envManaged: boolean;
+}> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/dashboard-lock/status', { headers });
+  return handleResponse(res);
+}
+
+export async function setupDashboardLock(
+  password: string
+): Promise<{ configured: boolean; unlockToken: string }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/dashboard-lock/setup', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ password }),
+  });
+  return handleResponse(res);
+}
+
+export async function verifyDashboardLock(
+  password: string
+): Promise<{ unlocked: boolean; unlockToken: string }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/dashboard-lock/verify', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ password }),
+  });
+  return handleResponse(res);
+}
+
+export async function changeDashboardLock(
+  currentPassword: string,
+  newPassword: string
+): Promise<{ updated: boolean; unlockToken: string }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/dashboard-lock/change', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
   return handleResponse(res);
 }
 
@@ -130,6 +196,100 @@ export async function addPlanningTrackerItem(payload: {
 }): Promise<{ planningItem: PlanningItem }> {
   const headers = await getBearerHeaders();
   const res = await fetch('/api/planning-tracker', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+export async function fetchProducts(): Promise<{
+  products: ProductWithVariants[];
+  movements: StockMovementDetail[];
+}> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/products', { headers });
+  return handleResponse(res);
+}
+
+export async function createProduct(payload: {
+  sku: string;
+  name: string;
+  category: ProductCategory;
+  costPriceZmw: number;
+  sellingPriceZmw: number;
+  description: string;
+  variants: Array<{
+    size: string;
+    colour: string;
+    stockQty: number;
+    reorderLevel: number;
+  }>;
+}): Promise<{ product: ProductWithVariants }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/products', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+export async function deleteProduct(productId: number): Promise<{
+  deleted: boolean;
+  archived: boolean;
+  productName: string;
+}> {
+  const headers = await getBearerHeaders();
+  const res = await fetch(`/api/products/${productId}`, {
+    method: 'DELETE',
+    headers,
+  });
+  return handleResponse(res);
+}
+
+export async function addProductVariant(
+  productId: number,
+  payload: { size: string; colour: string; stockQty: number; reorderLevel: number }
+): Promise<{ variant: ProductVariant }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch(`/api/products/${productId}/variants`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+export async function adjustVariantStock(
+  variantId: number,
+  payload: { deltaQty: number; reason: 'restock' | 'adjustment'; reference?: string }
+): Promise<{ variant: ProductVariant }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch(`/api/variants/${variantId}/stock`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+export async function fetchSales(): Promise<{ sales: SaleWithItems[] }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/sales', { headers });
+  return handleResponse(res);
+}
+
+export async function createSale(payload: {
+  customerName: string;
+  customerPhone: string;
+  paymentMethod: 'cash' | 'airtel_money' | 'mtn_momo' | 'card';
+  discountZmw: number;
+  amountTenderedZmw: number;
+  items: Array<{ variantId: number; quantity: number }>;
+}): Promise<{ sale: SaleWithItems }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/sales', {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),

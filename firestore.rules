@@ -1,0 +1,100 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isCeoBootstrap() {
+      return isVerified() && request.auth.token.email == 'innocentlombe727@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        isCeoBootstrap() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidProductFields(data) {
+      return data.keys().hasAll([
+          'name', 'category', 'size', 'color', 'priceZmw', 'stockLevel', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'category', 'size', 'color', 'priceZmw', 'stockLevel', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.category is string && data.category in ['clothes', 'shoes', 'bags'] &&
+        data.size is string && data.size.size() >= 1 && data.size.size() <= 30 &&
+        data.color is string && data.color.size() >= 1 && data.color.size() <= 40 &&
+        data.priceZmw is number && data.priceZmw > 0 && data.priceZmw <= 10000000 &&
+        data.stockLevel is int && data.stockLevel >= 0 && data.stockLevel <= 1000000 &&
+        data.ownerId is string && isValidId(data.ownerId);
+    }
+
+    function isValidProductCreate(data) {
+      return isValidProductFields(data) &&
+        data.ownerId == request.auth.uid &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidProductUpdate(data) {
+      return isValidProductFields(data) &&
+        data.ownerId == existing().ownerId &&
+        data.createdAt == existing().createdAt &&
+        data.updatedAt == request.time;
+    }
+
+    match /products/{productId} {
+      allow get: if isVerified() && isValidId(productId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        resource.data.ownerId == request.auth.uid || isCeoBootstrap()
+      );
+      allow create: if isVerified() && isValidId(productId) && isValidProductCreate(incoming());
+      allow update: if isVerified() && isValidId(productId) && isValidProductUpdate(incoming()) && (
+        isAdmin() || (
+          existing().ownerId == request.auth.uid && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'size', 'color', 'priceZmw', 'stockLevel', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['stockLevel', 'updatedAt'])
+          )
+        )
+      );
+      allow delete: if isVerified() && isValidId(productId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    match /admins/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (
+        request.auth.uid == userId || isCeoBootstrap()
+      );
+      allow list: if isCeoBootstrap();
+      allow create, update, delete: if false;
+    }
+  }
+}

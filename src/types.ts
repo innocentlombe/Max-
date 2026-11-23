@@ -75,6 +75,81 @@ export interface PlanningItem {
   updatedAt: string;
 }
 
+export type ProductCategory = 'clothes' | 'shoes' | 'bags';
+
+export interface ProductVariant {
+  id: number;
+  productId: number;
+  size: string;
+  colour: string;
+  stockQty: number;
+  reorderLevel: number;
+  updatedAt: string;
+}
+
+export interface ProductWithVariants {
+  id: number;
+  sku: string;
+  name: string;
+  category: ProductCategory;
+  costPriceZmw: number;
+  sellingPriceZmw: number;
+  description: string;
+  isActive: boolean;
+  createdByUid: string;
+  createdAt: string;
+  updatedAt: string;
+  variants: ProductVariant[];
+  totalStock: number;
+}
+
+export interface StockMovementDetail {
+  id: number;
+  variantId: number;
+  productId: number;
+  productName: string;
+  size: string;
+  colour: string;
+  changeQty: number;
+  reason: string;
+  reference: string;
+  actorUid: string;
+  createdAt: string;
+}
+
+export interface SaleItem {
+  id: number;
+  saleId: number;
+  productId: number;
+  variantId: number;
+  productName: string;
+  category: string;
+  size: string;
+  colour: string;
+  quantity: number;
+  unitPriceZmw: number;
+  lineTotalZmw: number;
+}
+
+export interface SaleWithItems {
+  id: number;
+  receiptNumber: string;
+  customerName: string;
+  customerPhone: string;
+  paymentMethod: 'cash' | 'airtel_money' | 'mtn_momo' | 'card';
+  subtotalZmw: number;
+  taxRatePercent: number;
+  vatZmw: number;
+  discountZmw: number;
+  totalZmw: number;
+  amountTenderedZmw: number;
+  changeZmw: number;
+  cashierUid: string;
+  cashierEmail: string;
+  createdAt: string;
+  items: SaleItem[];
+}
+
 export interface DashboardPayload {
   profile: Profile;
   businessSettings: BusinessSettings;
@@ -85,6 +160,11 @@ export interface DashboardPayload {
     pendingRequestsCount: number;
     completedStages: number;
     totalStages: number;
+    totalStockUnits?: number;
+    lowStockCount?: number;
+    variantCount?: number;
+    totalSalesCount?: number;
+    totalSalesRevenueZmw?: number;
   };
   auditLogs: AuditLog[];
   cachedAt?: string;

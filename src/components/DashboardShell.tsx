@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   Bell,
@@ -7,6 +7,7 @@ import {
   CreditCard,
   Globe,
   LayoutDashboard,
+  Lock,
   LogOut,
   Menu,
   Package,
@@ -24,11 +25,15 @@ import type {
   DepartmentId,
   PlanningItem,
 } from '../types.ts';
+import { fetchDashboardLockStatus, setDashboardUnlockToken } from '../lib/api.ts';
 import { OverviewView } from './OverviewView.tsx';
 import { BusinessSettingsView } from './BusinessSettingsView.tsx';
 import { AccessTeamView } from './AccessTeamView.tsx';
 import { NotificationsView } from './NotificationsView.tsx';
+import { InventoryView } from './InventoryView.tsx';
+import { PosView } from './PosView.tsx';
 import { DepartmentModuleView } from './DepartmentModuleView.tsx';
+import { DashboardLockGate } from './DashboardLockGate.tsx';
 
 interface DashboardShellProps {
   data: DashboardPayload;
@@ -146,15 +151,57 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   onPlanningUpdated,
   onSignOut,
 }) => {
-  const [activeDept, setActiveDept] = useState<DepartmentId>('overview');
+  const [activeDept, setActiveDept] = useState<DepartmentId>('pos');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
+  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [lockStatus, setLockStatus] = useState({
+    loading: true,
+    configured: false,
+    envManaged: false,
+  });
+
+  useEffect(() => {
+    if (!isOnline) {
+      setLockStatus((prev) => ({ ...prev, loading: false }));
+      return;
+    }
+    let cancelled = false;
+    fetchDashboardLockStatus()
+      .then((res) => {
+        if (!cancelled) {
+          setLockStatus({
+            loading: false,
+            configured: res.configured,
+            envManaged: res.envManaged,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLockStatus((prev) => ({ ...prev, loading: false }));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnline]);
 
   const isOwner = data.profile.role === 'owner';
-  const activeItem = NAV_ITEMS.find((n) => n.id === activeDept) || NAV_ITEMS[0];
+  const canManageInventory = isOwner || data.profile.role === 'manager';
+  const canSellPos =
+    isOwner || data.profile.role === 'manager' || data.profile.role === 'cashier';
+  const activeItem = NAV_ITEMS.find((n) => n.id === activeDept) || NAV_ITEMS[1];
 
   const handleSelectDept = (id: DepartmentId) => {
     setActiveDept(id);
+    setMobileMenuOpen(false);
+  };
+
+  const handleLockDashboards = () => {
+    setDashboardUnlockToken(null);
+    setIsUnlocked(false);
+    setActiveDept('pos');
     setMobileMenuOpen(false);
   };
 
@@ -167,6 +214,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
         {NAV_ITEMS.filter((i) => i.section === section).map((item) => {
           const Icon = item.icon;
           const active = activeDept === item.id;
+          const isLocked = item.id !== 'pos' && !isUnlocked;
           return (
             <button
               key={item.id}
@@ -191,6 +239,14 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                   </span>
                 </span>
               </span>
+              {isLocked && (
+                <Lock
+                  aria-label="Password protected"
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    active ? 'text-[#D4AF37]' : 'text-zinc-600'
+                  }`}
+                />
+              )}
             </button>
           );
         })}
@@ -323,7 +379,17 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            {isUnlocked && (
+              <button
+                type="button"
+                onClick={handleLockDashboards}
+                className="min-h-[38px] inline-flex items-center gap-1.5 border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-medium text-[#F3E5AB] hover:bg-[#D4AF37]/20 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Lock Dashboards</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onRefresh}
@@ -350,47 +416,83 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
         )}
 
         <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8 max-w-6xl w-full mx-auto">
-          {activeDept === 'overview' && (
-            <OverviewView
-              data={data}
-              isOnline={isOnline}
-              onNavigate={handleSelectDept}
-              onPlanningUpdated={onPlanningUpdated}
-            />
-          )}
-          {activeDept === 'settings' && (
-            <BusinessSettingsView
-              settings={data.businessSettings}
+          {activeDept !== 'pos' && !isUnlocked ? (
+            <DashboardLockGate
+              moduleLabel={activeItem.label}
+              moduleSubtitle={activeItem.subtitle}
               isOwner={isOwner}
               isOnline={isOnline}
-              onUpdated={onSettingsUpdated}
+              lockStatus={lockStatus}
+              onUnlocked={(configured) => {
+                setIsUnlocked(true);
+                setLockStatus((prev) => ({ ...prev, configured }));
+              }}
+              onReturnToCashier={() => handleSelectDept('pos')}
             />
+          ) : (
+            <>
+              {activeDept === 'overview' && (
+                <OverviewView
+                  data={data}
+                  isOnline={isOnline}
+                  onNavigate={handleSelectDept}
+                  onPlanningUpdated={onPlanningUpdated}
+                />
+              )}
+              {activeDept === 'pos' && (
+                <PosView
+                  settings={data.businessSettings}
+                  canSell={canSellPos}
+                  isOnline={isOnline}
+                  onSaleCompleted={onRefresh}
+                  onGoToInventory={() => handleSelectDept('inventory')}
+                />
+              )}
+              {activeDept === 'inventory' && (
+                <InventoryView
+                  settings={data.businessSettings}
+                  canManage={canManageInventory}
+                  isOnline={isOnline}
+                  onInventoryChanged={onRefresh}
+                />
+              )}
+              {activeDept === 'settings' && (
+                <BusinessSettingsView
+                  settings={data.businessSettings}
+                  isOwner={isOwner}
+                  isOnline={isOnline}
+                  onUpdated={onSettingsUpdated}
+                />
+              )}
+              {activeDept === 'employees' && (
+                <AccessTeamView
+                  isOwner={isOwner}
+                  isOnline={isOnline}
+                  onDataChanged={onRefresh}
+                />
+              )}
+              {activeDept === 'notifications' && (
+                <NotificationsView
+                  isOwner={isOwner}
+                  isOnline={isOnline}
+                  settings={data.businessSettings}
+                  fallbackLogs={data.auditLogs}
+                />
+              )}
+              {activeDept !== 'overview' &&
+                activeDept !== 'pos' &&
+                activeDept !== 'inventory' &&
+                activeDept !== 'settings' &&
+                activeDept !== 'employees' &&
+                activeDept !== 'notifications' && (
+                  <DepartmentModuleView
+                    department={activeDept}
+                    settings={data.businessSettings}
+                    onBack={() => handleSelectDept('overview')}
+                  />
+                )}
+            </>
           )}
-          {activeDept === 'employees' && (
-            <AccessTeamView
-              isOwner={isOwner}
-              isOnline={isOnline}
-              onDataChanged={onRefresh}
-            />
-          )}
-          {activeDept === 'notifications' && (
-            <NotificationsView
-              isOwner={isOwner}
-              isOnline={isOnline}
-              settings={data.businessSettings}
-              fallbackLogs={data.auditLogs}
-            />
-          )}
-          {activeDept !== 'overview' &&
-            activeDept !== 'settings' &&
-            activeDept !== 'employees' &&
-            activeDept !== 'notifications' && (
-              <DepartmentModuleView
-                department={activeDept}
-                settings={data.businessSettings}
-                onBack={() => handleSelectDept('overview')}
-              />
-            )}
         </main>
       </div>
     </div>

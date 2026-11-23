@@ -82,10 +82,104 @@ export const planningItems = pgTable('planning_items', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const products = pgTable('products', {
+  id: serial('id').primaryKey(),
+  sku: text('sku').notNull().unique(),
+  name: text('name').notNull(),
+  category: text('category').notNull(), // 'clothes' | 'shoes' | 'bags'
+  costPriceZmw: doublePrecision('cost_price_zmw').notNull().default(0),
+  sellingPriceZmw: doublePrecision('selling_price_zmw').notNull(),
+  description: text('description').notNull().default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  createdByUid: text('created_by_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const productVariants = pgTable('product_variants', {
+  id: serial('id').primaryKey(),
+  productId: integer('product_id')
+    .references(() => products.id, { onDelete: 'cascade' })
+    .notNull(),
+  size: text('size').notNull(),
+  colour: text('colour').notNull(),
+  stockQty: integer('stock_qty').notNull().default(0),
+  reorderLevel: integer('reorder_level').notNull().default(3),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const salesOrders = pgTable('sales_orders', {
+  id: serial('id').primaryKey(),
+  receiptNumber: text('receipt_number').notNull().unique(),
+  customerName: text('customer_name').notNull().default('Walk-in Customer'),
+  customerPhone: text('customer_phone').notNull().default(''),
+  paymentMethod: text('payment_method').notNull().default('cash'), // 'cash' | 'airtel_money' | 'mtn_momo' | 'card'
+  subtotalZmw: doublePrecision('subtotal_zmw').notNull(),
+  taxRatePercent: doublePrecision('tax_rate_percent').notNull(),
+  vatZmw: doublePrecision('vat_zmw').notNull(),
+  discountZmw: doublePrecision('discount_zmw').notNull().default(0),
+  totalZmw: doublePrecision('total_zmw').notNull(),
+  amountTenderedZmw: doublePrecision('amount_tendered_zmw').notNull(),
+  changeZmw: doublePrecision('change_zmw').notNull().default(0),
+  cashierUid: text('cashier_uid').notNull(),
+  cashierEmail: text('cashier_email').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const saleItems = pgTable('sale_items', {
+  id: serial('id').primaryKey(),
+  saleId: integer('sale_id')
+    .references(() => salesOrders.id, { onDelete: 'cascade' })
+    .notNull(),
+  productId: integer('product_id')
+    .references(() => products.id)
+    .notNull(),
+  variantId: integer('variant_id')
+    .references(() => productVariants.id)
+    .notNull(),
+  productName: text('product_name').notNull(),
+  category: text('category').notNull(),
+  size: text('size').notNull(),
+  colour: text('colour').notNull(),
+  quantity: integer('quantity').notNull(),
+  unitPriceZmw: doublePrecision('unit_price_zmw').notNull(),
+  lineTotalZmw: doublePrecision('line_total_zmw').notNull(),
+});
+
+export const stockMovements = pgTable('stock_movements', {
+  id: serial('id').primaryKey(),
+  variantId: integer('variant_id')
+    .references(() => productVariants.id, { onDelete: 'cascade' })
+    .notNull(),
+  productId: integer('product_id')
+    .references(() => products.id, { onDelete: 'cascade' })
+    .notNull(),
+  changeQty: integer('change_qty').notNull(),
+  reason: text('reason').notNull(), // 'initial_stock' | 'restock' | 'adjustment' | 'sale'
+  reference: text('reference').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const dashboardSecurity = pgTable('dashboard_security', {
+  id: serial('id').primaryKey(),
+  lockKey: text('lock_key').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  updatedByUid: text('updated_by_uid').notNull(),
+  updatedByEmail: text('updated_by_email').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export type Profile = typeof profiles.$inferSelect;
 export type BusinessSettings = typeof businessSettings.$inferSelect;
 export type AuthorizedEmail = typeof authorizedEmails.$inferSelect;
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type RoadmapStage = typeof roadmapStages.$inferSelect;
 export type PlanningItem = typeof planningItems.$inferSelect;
+export type Product = typeof products.$inferSelect;
+export type ProductVariant = typeof productVariants.$inferSelect;
+export type SalesOrder = typeof salesOrders.$inferSelect;
+export type SaleItem = typeof saleItems.$inferSelect;
+export type StockMovement = typeof stockMovements.$inferSelect;
+export type DashboardSecurity = typeof dashboardSecurity.$inferSelect;
 

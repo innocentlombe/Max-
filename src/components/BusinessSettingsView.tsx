@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Lock } from 'lucide-react';
+import { Check, KeyRound, Lock } from 'lucide-react';
 import type { BusinessSettings } from '../types.ts';
-import { formatZmw, saveBusinessSettings } from '../lib/api.ts';
+import {
+  changeDashboardLock,
+  fetchDashboardLockStatus,
+  formatZmw,
+  saveBusinessSettings,
+  setDashboardUnlockToken,
+} from '../lib/api.ts';
 
 interface BusinessSettingsViewProps {
   settings: BusinessSettings;
@@ -37,7 +43,7 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
     tagline: settings.tagline,
     currencyCode: settings.currencyCode,
     currencySymbol: settings.currencySymbol,
-    taxRatePercent: settings.taxRatePercent,
+    taxRatePercent: 0,
     fiscalYearStart: settings.fiscalYearStart,
     headquarters: settings.headquarters,
     phone: settings.phone,
@@ -49,6 +55,22 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  // Dashboard Lock Password Management
+  const [envManagedLock, setEnvManagedLock] = useState(false);
+  const [currentLockPassword, setCurrentLockPassword] = useState('');
+  const [newLockPassword, setNewLockPassword] = useState('');
+  const [confirmLockPassword, setConfirmLockPassword] = useState('');
+  const [savingLock, setSavingLock] = useState(false);
+  const [lockError, setLockError] = useState<string | null>(null);
+  const [lockSuccess, setLockSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOwner || !isOnline) return;
+    fetchDashboardLockStatus()
+      .then((res) => setEnvManagedLock(res.envManaged))
+      .catch(() => {});
+  }, [isOwner, isOnline]);
+
   useEffect(() => {
     setForm({
       businessName: settings.businessName,
@@ -56,7 +78,7 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
       tagline: settings.tagline,
       currencyCode: settings.currencyCode,
       currencySymbol: settings.currencySymbol,
-      taxRatePercent: settings.taxRatePercent,
+      taxRatePercent: 0,
       fiscalYearStart: settings.fiscalYearStart,
       headquarters: settings.headquarters,
       phone: settings.phone,
@@ -84,9 +106,7 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
     }
   };
 
-  const sampleSubtotal = 1250;
-  const sampleVat = sampleSubtotal * (Number(form.taxRatePercent || 0) / 100);
-  const sampleTotal = sampleSubtotal + sampleVat;
+  const sampleTotal = 1250;
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -99,8 +119,7 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
             Business Configuration & ZMW Currency
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Central enterprise identity, ZMW (K) formatting, and VAT configuration persisted in
-            cloud PostgreSQL.
+            Central enterprise identity and ZMW (K) formatting persisted in cloud PostgreSQL.
           </p>
         </div>
         {!isOwner && (
@@ -209,18 +228,18 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
           </div>
         </section>
 
-        {/* Currency & VAT Section */}
+        {/* Currency Section */}
         <section className="border border-zinc-800 bg-[#111114] p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <h2 className="font-display text-base font-semibold text-zinc-100">
-              02. Currency & Tax Configuration
+              02. Currency Configuration
             </h2>
             <span className="text-xs font-mono-tabular text-[#D4AF37]">
-              Preview: {formatZmw(sampleTotal, form.currencySymbol)} incl. VAT
+              Preview: {formatZmw(sampleTotal, form.currencySymbol)}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
               <label className="block text-xs font-medium text-zinc-300 mb-2">
                 Currency Code
@@ -252,42 +271,17 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
                 className="min-h-[42px] w-full border border-zinc-800 bg-[#09090B] px-3.5 py-2 font-mono-tabular text-sm text-zinc-100 focus:border-[#D4AF37] focus:outline-none disabled:opacity-60"
               />
             </div>
-
-            <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-2">
-                VAT / Tax Rate (%)
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min={0}
-                max={100}
-                required
-                disabled={!canEdit}
-                value={form.taxRatePercent}
-                onChange={(e) =>
-                  setForm({ ...form, taxRatePercent: Number(e.target.value) })
-                }
-                className="min-h-[42px] w-full border border-zinc-800 bg-[#09090B] px-3.5 py-2 font-mono-tabular text-sm text-zinc-100 focus:border-[#D4AF37] focus:outline-none disabled:opacity-60"
-              />
-            </div>
           </div>
 
-          <div className="border-t border-zinc-800/80 pt-4 grid grid-cols-3 gap-4 text-xs">
+          <div className="border-t border-zinc-800/80 pt-4 grid grid-cols-2 gap-4 text-xs">
             <div>
               <span className="text-zinc-500">Sample Garment Price</span>
               <p className="mt-1 font-mono-tabular text-sm text-zinc-200">
-                {formatZmw(sampleSubtotal, form.currencySymbol)}
+                {formatZmw(sampleTotal, form.currencySymbol)}
               </p>
             </div>
             <div>
-              <span className="text-zinc-500">Tax ({form.taxRatePercent}%)</span>
-              <p className="mt-1 font-mono-tabular text-sm text-zinc-200">
-                {formatZmw(sampleVat, form.currencySymbol)}
-              </p>
-            </div>
-            <div>
-              <span className="text-zinc-500">Customer Total</span>
+              <span className="text-zinc-500">Receipt Total</span>
               <p className="mt-1 font-mono-tabular text-sm font-semibold text-[#D4AF37]">
                 {formatZmw(sampleTotal, form.currencySymbol)}
               </p>
@@ -360,6 +354,130 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
           </div>
         )}
       </form>
+
+      {isOwner && (
+        <section className="border border-zinc-800 bg-[#111114] p-6 space-y-5">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-[#D4AF37]" />
+            <h2 className="font-display text-base font-semibold text-zinc-100">
+              04. Management Dashboard Lock Password
+            </h2>
+          </div>
+          <p className="text-xs text-zinc-400">
+            Protects all dashboards except the Cashier POS terminal. Cashiers remain on POS without
+            needing this password.
+          </p>
+
+          {envManagedLock ? (
+            <div className="border border-zinc-800 bg-[#09090B] px-4 py-3 text-xs text-zinc-300">
+              Controlled by the <span className="font-mono-tabular text-[#D4AF37]">MANAGEMENT_PASSCODE</span>{' '}
+              server environment secret. Update it in your Secrets settings to change the password.
+            </div>
+          ) : (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!canEdit || savingLock) return;
+                setLockError(null);
+                setLockSuccess(null);
+                if (newLockPassword.length < 4) {
+                  setLockError('New password must be at least 4 characters.');
+                  return;
+                }
+                if (newLockPassword !== confirmLockPassword) {
+                  setLockError('New passwords do not match.');
+                  return;
+                }
+                setSavingLock(true);
+                try {
+                  const res = await changeDashboardLock(currentLockPassword, newLockPassword);
+                  setDashboardUnlockToken(res.unlockToken);
+                  setCurrentLockPassword('');
+                  setNewLockPassword('');
+                  setConfirmLockPassword('');
+                  setLockSuccess('Dashboard lock password updated.');
+                } catch (err: any) {
+                  setLockError(err?.message || 'Unable to update lock password.');
+                } finally {
+                  setSavingLock(false);
+                }
+              }}
+              className="space-y-4"
+            >
+              {lockError && (
+                <div
+                  role="alert"
+                  className="border border-red-500/40 bg-red-950/30 px-4 py-2.5 text-xs text-red-200"
+                >
+                  {lockError}
+                </div>
+              )}
+              {lockSuccess && (
+                <div className="border border-emerald-500/40 bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-200">
+                  {lockSuccess}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                    Current Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    disabled={!canEdit}
+                    autoComplete="current-password"
+                    value={currentLockPassword}
+                    onChange={(e) => setCurrentLockPassword(e.target.value)}
+                    className="min-h-[40px] w-full border border-zinc-800 bg-[#09090B] px-3 py-2 text-xs text-zinc-100 focus:border-[#D4AF37] focus:outline-none disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                    New Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={4}
+                    disabled={!canEdit}
+                    autoComplete="new-password"
+                    value={newLockPassword}
+                    onChange={(e) => setNewLockPassword(e.target.value)}
+                    className="min-h-[40px] w-full border border-zinc-800 bg-[#09090B] px-3 py-2 text-xs text-zinc-100 focus:border-[#D4AF37] focus:outline-none disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                    Confirm New Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={4}
+                    disabled={!canEdit}
+                    autoComplete="new-password"
+                    value={confirmLockPassword}
+                    onChange={(e) => setConfirmLockPassword(e.target.value)}
+                    className="min-h-[40px] w-full border border-zinc-800 bg-[#09090B] px-3 py-2 text-xs text-zinc-100 focus:border-[#D4AF37] focus:outline-none disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={!canEdit || savingLock}
+                  className="min-h-[40px] border border-[#D4AF37]/60 bg-[#D4AF37]/10 px-5 py-2 text-xs font-semibold text-[#F3E5AB] hover:bg-[#D4AF37]/20 disabled:opacity-50 cursor-pointer"
+                >
+                  {savingLock ? 'Updating...' : 'Update Lock Password'}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
     </div>
   );
 };

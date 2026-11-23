@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, signOut } from './lib/firebase.ts';
-import { fetchDashboard, fetchSession } from './lib/api.ts';
+import { fetchDashboard, fetchSession, setDashboardUnlockToken } from './lib/api.ts';
 import {
   clearDashboardCache,
   loadDashboardCache,
@@ -90,6 +90,7 @@ export default function App() {
       setAuthReady(true);
 
       if (!user) {
+        setDashboardUnlockToken(null);
         setDashboard(null);
         setPendingProfile(null);
         setAccessError(null);
@@ -110,6 +111,7 @@ export default function App() {
   }, [loadExecutiveWorkspace]);
 
   const handleSignOut = async () => {
+    setDashboardUnlockToken(null);
     clearDashboardCache();
     await signOut(auth);
   };

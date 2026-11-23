@@ -1,0 +1,104 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "InnoWear apparel, footwear, and accessories inventory record stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Display name of the product.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "description": "Product category.",
+          "enum": ["clothes", "shoes", "bags"]
+        },
+        "size": {
+          "type": "string",
+          "description": "Garment, footwear, or bag size.",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "color": {
+          "type": "string",
+          "description": "Product color.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "priceZmw": {
+          "type": "number",
+          "description": "Selling price in Zambian Kwacha (ZMW)."
+        },
+        "stockLevel": {
+          "type": "integer",
+          "description": "Current stock quantity on hand."
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator/owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the product was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the product was last updated."
+        }
+      },
+      "required": [
+        "name",
+        "category",
+        "size",
+        "color",
+        "priceZmw",
+        "stockLevel",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized InnoWear admin account entry.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "manager"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": {
+        "$ref": "#/entities/Product"
+      },
+      "description": "Firestore collection for InnoWear products with size, color, ZMW price, and current stock levels."
+    },
+    "/admins/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Admin role directory keyed by Firebase Auth UID."
+    }
+  }
+}

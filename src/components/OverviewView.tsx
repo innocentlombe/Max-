@@ -127,46 +127,43 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
-          {isOwner && (
-            <>
-              <button
-                type="button"
-                onClick={() => onNavigate('settings')}
-                className="min-h-[42px] border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-4 py-2 text-xs font-medium text-[#F3E5AB] hover:bg-[#D4AF37]/20 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                Configure Business & ZMW
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('employees')}
-                className="min-h-[42px] bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#E5C158] transition-colors whitespace-nowrap cursor-pointer"
-              >
-                Staff & Permissions
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            onClick={() => onNavigate('inventory')}
+            className="min-h-[42px] border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-4 py-2 text-xs font-medium text-[#F3E5AB] hover:bg-[#D4AF37]/20 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            Products & Stock
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('pos')}
+            className="min-h-[42px] bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#E5C158] transition-colors whitespace-nowrap cursor-pointer"
+          >
+            Open POS Terminal
+          </button>
         </div>
       </section>
 
-      {/* 4-Column Foundation Strip */}
+      {/* 4-Column Foundation & Live Operations Strip */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 border border-zinc-800 bg-[#111114] divide-y sm:divide-y-0 sm:divide-x divide-zinc-800">
         <div className="p-5 sm:p-6">
-          <p className="text-xs text-zinc-400">Operating Currency & VAT</p>
-          <p className="mt-2 font-mono-tabular text-xl font-semibold text-zinc-50">
-            {businessSettings.currencyCode} ({businessSettings.currencySymbol})
+          <p className="text-xs text-zinc-400">Recorded POS Sales</p>
+          <p className="mt-2 font-mono-tabular text-xl font-semibold text-[#D4AF37]">
+            {formatZmw(summary.totalSalesRevenueZmw ?? 0, businessSettings.currencySymbol)}
           </p>
           <p className="mt-1.5 text-xs text-zinc-500 font-mono-tabular">
-            Standard Tax {businessSettings.taxRatePercent}% · Sample{' '}
-            {formatZmw(1000, businessSettings.currencySymbol)}
+            {summary.totalSalesCount ?? 0} Completed Receipts · {businessSettings.currencyCode} ({businessSettings.currencySymbol})
           </p>
         </div>
 
         <div className="p-5 sm:p-6">
-          <p className="text-xs text-zinc-400">Your Authority Level</p>
-          <p className="mt-2 font-display text-xl font-semibold text-[#D4AF37] capitalize">
-            {profile.role === 'owner' ? 'CEO / Owner' : profile.role}
+          <p className="text-xs text-zinc-400">Inventory Stock</p>
+          <p className="mt-2 font-mono-tabular text-xl font-semibold text-zinc-50">
+            {summary.totalStockUnits ?? 0} Units
           </p>
-          <p className="mt-1.5 text-xs text-zinc-500 truncate">{profile.email}</p>
+          <p className="mt-1.5 text-xs text-zinc-500 font-mono-tabular">
+            {summary.variantCount ?? 0} Size/Colour Variants · {summary.lowStockCount ?? 0} Low
+          </p>
         </div>
 
         <div className="p-5 sm:p-6">

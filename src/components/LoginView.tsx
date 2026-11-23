@@ -113,7 +113,7 @@ export const LoginView: React.FC = () => {
             <div>
               <p className="text-zinc-400">Primary Currency</p>
               <p className="mt-1 font-mono-tabular text-sm font-medium text-zinc-100">
-                ZMW (K) · 16% VAT
+                ZMW (K) · Kwacha
               </p>
             </div>
             <div>

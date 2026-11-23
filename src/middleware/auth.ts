@@ -1,7 +1,11 @@
 import { NextFunction, Request, Response } from 'express';
 import { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
-import { getOrSyncProfile } from '../db/repository.ts';
+import { getDashboardLockRecord, getOrSyncProfile } from '../db/repository.ts';
+import {
+  getEnvManagementPasscode,
+  verifyDashboardUnlockToken,
+} from '../lib/dashboard-lock.ts';
 import type { Profile } from '../db/schema.ts';
 
 export interface AuthRequest extends Request {
@@ -56,4 +60,77 @@ export const requireOwner = (
     });
   }
   next();
+};
+
+export const requireManagerOrOwner = (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  if (
+    !req.profile ||
+    req.profile.status !== 'active' ||
+    (req.profile.role !== 'owner' && req.profile.role !== 'manager')
+  ) {
+    return res.status(403).json({
+      error: 'Forbidden: Only the Owner or an authorized Manager may manage products and stock.',
+    });
+  }
+  next();
+};
+
+export const requirePosStaff = (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  if (
+    !req.profile ||
+    req.profile.status !== 'active' ||
+    !['owner', 'manager', 'cashier'].includes(req.profile.role)
+  ) {
+    return res.status(403).json({
+      error: 'Forbidden: Cashier, Manager, or Owner permission is required to record POS sales.',
+    });
+  }
+  next();
+};
+
+export const requireDashboardUnlocked = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Unauthorized: Missing authentication.' });
+  }
+
+  try {
+    const envCode = getEnvManagementPasscode();
+    const record = envCode ? null : await getDashboardLockRecord();
+    const configured = Boolean(envCode || record);
+
+    if (!configured) {
+      return res.status(423).json({
+        error: 'Dashboard locked: Set the management password first to access this module.',
+        locked: true,
+        configured: false,
+      });
+    }
+
+    const rawToken = req.headers['x-dashboard-unlock'];
+    const token = Array.isArray(rawToken) ? rawToken[0] : rawToken;
+    if (!verifyDashboardUnlockToken(token, req.user.uid)) {
+      return res.status(423).json({
+        error: 'Dashboard locked: Enter the management password to unlock this module.',
+        locked: true,
+        configured: true,
+      });
+    }
+
+    next();
+  } catch (error) {
+    console.error('Error checking dashboard lock state:', error);
+    return res.status(500).json({ error: 'Unable to verify dashboard lock state.' });
+  }
 };

@@ -5,6 +5,7 @@ import {
   auditLogs,
   authorizedEmails,
   businessSettings,
+  dashboardSecurity,
   planningItems,
   profiles,
   roadmapStages,
@@ -58,7 +59,7 @@ const DEFAULT_ROADMAP_STAGES = [
     title: 'Accounting & Finance Ledger',
     department: 'Accounting & Finance',
     status: 'planned',
-    summary: 'ZMW revenue ledger, expense tracking, 16% VAT statements, and supplier payables.',
+    summary: 'ZMW revenue ledger, expense tracking, financial statements, and supplier payables.',
   },
   {
     stageOrder: 7,
@@ -112,7 +113,7 @@ export async function ensureFoundationSeeded() {
         tagline: 'Tailored Apparel & Retail Operations',
         currencyCode: 'ZMW',
         currencySymbol: 'K',
-        taxRatePercent: 16,
+        taxRatePercent: 0,
         fiscalYearStart: 'January',
         headquarters: 'Lusaka, Zambia',
         phone: '+260 97 000 0000',
@@ -365,7 +366,7 @@ export async function updateBusinessSettings(
         tagline: input.tagline,
         currencyCode: input.currencyCode,
         currencySymbol: input.currencySymbol,
-        taxRatePercent: input.taxRatePercent,
+        taxRatePercent: 0,
         fiscalYearStart: input.fiscalYearStart,
         headquarters: input.headquarters,
         phone: input.phone,
@@ -382,7 +383,7 @@ export async function updateBusinessSettings(
       actorEmail,
       action: 'BUSINESS_SETTINGS_UPDATED',
       target: input.businessName,
-      details: `Updated currency=${input.currencyCode} (${input.currencySymbol}), VAT=${input.taxRatePercent}%, HQ=${input.headquarters}`,
+      details: `Updated currency=${input.currencyCode} (${input.currencySymbol}), HQ=${input.headquarters}`,
     });
 
     return updated[0];
@@ -665,5 +666,66 @@ export async function createPlanningItem(
   } catch (error) {
     console.error('Failed to create planning item:', error);
     throw new Error('Failed to add planning milestone.', { cause: error });
+  }
+}
+
+const MANAGEMENT_LOCK_KEY = 'management_lock';
+
+export async function getDashboardLockRecord() {
+  try {
+    const rows = await db
+      .select()
+      .from(dashboardSecurity)
+      .where(eq(dashboardSecurity.lockKey, MANAGEMENT_LOCK_KEY))
+      .limit(1);
+    return rows[0] || null;
+  } catch (error) {
+    console.error('Failed to load dashboard security status:', error);
+    throw new Error('Failed to load dashboard lock status.', { cause: error });
+  }
+}
+
+export async function saveDashboardLockHash(
+  actorUid: string,
+  actorEmail: string,
+  passwordHash: string,
+  isInitialSetup: boolean
+) {
+  try {
+    const now = new Date();
+    const rows = await db
+      .insert(dashboardSecurity)
+      .values({
+        lockKey: MANAGEMENT_LOCK_KEY,
+        passwordHash,
+        updatedByUid: actorUid,
+        updatedByEmail: actorEmail,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: dashboardSecurity.lockKey,
+        set: {
+          passwordHash,
+          updatedByUid: actorUid,
+          updatedByEmail: actorEmail,
+          updatedAt: now,
+        },
+      })
+      .returning();
+
+    await recordAuditLog({
+      actorUid,
+      actorEmail,
+      action: isInitialSetup ? 'DASHBOARD_LOCK_CONFIGURED' : 'DASHBOARD_LOCK_UPDATED',
+      target: 'management_lock',
+      details: isInitialSetup
+        ? 'Configured password protection for all non-cashier dashboards'
+        : 'Updated management dashboard lock password',
+    });
+
+    return rows[0];
+  } catch (error) {
+    console.error('Failed to save dashboard lock password:', error);
+    throw new Error('Failed to save dashboard lock password.', { cause: error });
   }
 }
