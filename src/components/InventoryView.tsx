@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Download, Minus, Package, Plus, Search, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Camera,
+  Download,
+  Image as ImageIcon,
+  Minus,
+  Package,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   BusinessSettings,
   ProductCategory,
@@ -11,8 +22,11 @@ import {
   adjustVariantStock,
   createProduct,
   deleteProduct,
+  deleteProductImage,
+  deleteProductVariant,
   fetchProducts,
   formatZmw,
+  updateProductImage,
 } from '../lib/api.ts';
 import { downloadCsv } from '../lib/csv.ts';
 import { FirestoreErrorBoundary } from './FirestoreErrorBoundary.tsx';
@@ -44,6 +58,55 @@ function generateSku(category: ProductCategory, name: string): string {
   return `IW-${prefix}-${slug}-${num}`;
 }
 
+async function compressProductImage(file: File): Promise<string> {
+  if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Select a JPEG, PNG, or WebP picture.');
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Selected picture exceeds 10 MB.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected picture.'));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () => reject(new Error('Invalid picture file.'));
+      img.onload = () => {
+        const maxDim = 640;
+        let width = img.naturalWidth || maxDim;
+        let height = img.naturalHeight || maxDim;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.max(1, Math.round((height * maxDim) / width));
+            width = maxDim;
+          } else {
+            width = Math.max(1, Math.round((width * maxDim) / height));
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Unable to process picture in this browser.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.82);
+        if (compressed.length > 440_000) {
+          resolve(canvas.toDataURL('image/jpeg', 0.65));
+          return;
+        }
+        resolve(compressed);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export const InventoryView: React.FC<InventoryViewProps> = ({
   settings,
   canManage,
@@ -69,6 +132,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [costPrice, setCostPrice] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
   const [description, setDescription] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
   const [variants, setVariants] = useState<
     Array<{ size: string; colour: string; stockQty: number; reorderLevel: number }>
   >([{ size: 'M', colour: 'Black', stockQty: 10, reorderLevel: 3 }]);
@@ -82,6 +146,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [adjustingId, setAdjustingId] = useState<number | null>(null);
   const [confirmDeleteProductId, setConfirmDeleteProductId] = useState<number | null>(null);
   const [deletingProductId, setDeletingProductId] = useState<number | null>(null);
+  const [imageBusyProductId, setImageBusyProductId] = useState<number | null>(null);
+  const [confirmDeleteImageProductId, setConfirmDeleteImageProductId] = useState<number | null>(null);
+  const [brokenImageIds, setBrokenImageIds] = useState<Record<number, boolean>>({});
 
   const loadInventory = async () => {
     if (!isOnline) {
@@ -129,6 +196,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         costPriceZmw: Number(costPrice || 0),
         sellingPriceZmw: Number(sellingPrice),
         description: description.trim(),
+        imageUrl,
         variants: variants.map((v) => ({
           size: v.size.trim(),
           colour: v.colour.trim(),
@@ -141,6 +209,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       setCostPrice('');
       setSellingPrice('');
       setDescription('');
+      setImageUrl('');
       setVariants([{ size: SIZE_PRESETS[category][0], colour: 'Black', stockQty: 10, reorderLevel: 3 }]);
       setShowAddForm(false);
       setNotice('Product and size/colour stock added to inventory.');
@@ -150,6 +219,78 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       setError(err?.message || 'Failed to add product.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSelectNewProductPicture = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    try {
+      const dataUrl = await compressProductImage(file);
+      setImageUrl(dataUrl);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load picture.');
+    }
+  };
+
+  const handleUploadCardPicture = async (
+    product: ProductWithVariants,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !canManage || !isOnline) return;
+    setImageBusyProductId(product.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const dataUrl = await compressProductImage(file);
+      await updateProductImage(product.id, dataUrl);
+      setBrokenImageIds((prev) => ({ ...prev, [product.id]: false }));
+      setConfirmDeleteImageProductId(null);
+      setNotice(`Updated picture for "${product.name}".`);
+      await loadInventory();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to save product picture.');
+    } finally {
+      setImageBusyProductId(null);
+    }
+  };
+
+  const handleDeleteCardPicture = async (product: ProductWithVariants) => {
+    if (!canManage || !isOnline || imageBusyProductId === product.id) return;
+    setImageBusyProductId(product.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await deleteProductImage(product.id);
+      setConfirmDeleteImageProductId(null);
+      setBrokenImageIds((prev) => ({ ...prev, [product.id]: false }));
+      setNotice(`Deleted picture from "${product.name}".`);
+      await loadInventory();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to delete product picture.');
+    } finally {
+      setImageBusyProductId(null);
+    }
+  };
+
+  const handleDeleteVariant = async (variantId: number, label: string) => {
+    if (!canManage || !isOnline || adjustingId === variantId) return;
+    setAdjustingId(variantId);
+    setError(null);
+    setNotice(null);
+    try {
+      await deleteProductVariant(variantId);
+      setNotice(`Deleted variant ${label}.`);
+      await loadInventory();
+      onInventoryChanged();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to delete variant.');
+    } finally {
+      setAdjustingId(null);
     }
   };
 
@@ -523,6 +664,56 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 className="min-h-[42px] w-full border border-zinc-800 bg-[#09090B] px-3.5 py-2 text-sm text-zinc-100 focus:border-[#D4AF37] focus:outline-none"
               />
             </div>
+
+            <div className="sm:col-span-2 lg:col-span-4 border border-zinc-800/80 bg-[#09090B] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="h-20 w-20 shrink-0 border border-zinc-800 bg-[#111114] flex items-center justify-center overflow-hidden">
+                  {imageUrl ? (
+                    <img
+                      src={imageUrl}
+                      alt={name || 'Clothes preview'}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <ImageIcon className="h-6 w-6 text-zinc-600" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-zinc-200">
+                    Clothes / Product Picture (Optional)
+                  </p>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                    JPEG, PNG, or WebP. Shown in Inventory and POS terminal.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <label className="min-h-[38px] inline-flex items-center gap-1.5 border border-zinc-700 bg-[#111114] px-3.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-[#D4AF37] hover:text-[#F3E5AB] cursor-pointer whitespace-nowrap">
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>{imageUrl ? 'Change Picture' : 'Upload Picture'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleSelectNewProductPicture}
+                    className="sr-only"
+                  />
+                </label>
+
+                {imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setImageUrl('')}
+                    aria-label="Delete selected clothes picture"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 border border-red-500/50 bg-red-950/30 px-3 py-1.5 text-xs font-medium text-red-200 hover:bg-red-900/50 cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete Picture</span>
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Sizes & Colours Builder */}
@@ -765,20 +956,109 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               className="border border-zinc-800 bg-[#111114] divide-y divide-zinc-800/80"
             >
               <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-                    <span className="capitalize text-[#D4AF37] font-medium">
-                      {product.category}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono-tabular text-zinc-400">{product.sku}</span>
+                <div className="flex items-start gap-4 min-w-0">
+                  <div className="shrink-0 space-y-1.5">
+                    <div className="relative h-20 w-20 sm:h-24 sm:w-24 border border-zinc-800 bg-[#09090B] flex items-center justify-center overflow-hidden">
+                      {product.imageUrl && !brokenImageIds[product.id] ? (
+                        <img
+                          src={product.imageUrl}
+                          alt={product.name}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setBrokenImageIds((prev) => ({ ...prev, [product.id]: true }))
+                          }
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center gap-1 text-zinc-600 px-1 text-center">
+                          <ImageIcon className="h-5 w-5" />
+                          <span className="text-[10px]">No photo</span>
+                        </div>
+                      )}
+
+                      {product.imageUrl &&
+                        !brokenImageIds[product.id] &&
+                        canManage &&
+                        isOnline &&
+                        confirmDeleteImageProductId !== product.id && (
+                          <button
+                            type="button"
+                            disabled={imageBusyProductId === product.id}
+                            onClick={() => setConfirmDeleteImageProductId(product.id)}
+                            aria-label={`Delete picture for ${product.name}`}
+                            title="Delete picture"
+                            className="absolute top-1 right-1 h-7 w-7 flex items-center justify-center border border-red-500/60 bg-black/80 text-red-300 hover:bg-red-950 hover:text-red-100 disabled:opacity-40 cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                    </div>
+
+                    {canManage && isOnline && (
+                      <div className="flex flex-col gap-1 w-20 sm:w-24">
+                        {confirmDeleteImageProductId === product.id ? (
+                          <div className="flex flex-col gap-1">
+                            <button
+                              type="button"
+                              disabled={imageBusyProductId === product.id}
+                              onClick={() => handleDeleteCardPicture(product)}
+                              className="w-full border border-red-500/60 bg-red-950/60 px-1.5 py-1 text-[11px] font-medium text-red-200 hover:bg-red-900/70 disabled:opacity-40 cursor-pointer"
+                            >
+                              {imageBusyProductId === product.id ? 'Deleting...' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteImageProductId(null)}
+                              className="w-full border border-zinc-700 px-1.5 py-0.5 text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <label className="w-full inline-flex items-center justify-center gap-1 border border-zinc-800 bg-[#09090B] px-1.5 py-1 text-[11px] text-zinc-300 hover:border-[#D4AF37] hover:text-[#F3E5AB] cursor-pointer whitespace-nowrap">
+                              <Camera className="h-3 w-3" />
+                              <span>{product.imageUrl ? 'Replace' : 'Add Photo'}</span>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                disabled={imageBusyProductId === product.id}
+                                onChange={(e) => handleUploadCardPicture(product, e)}
+                                className="sr-only"
+                              />
+                            </label>
+                            {product.imageUrl && (
+                              <button
+                                type="button"
+                                disabled={imageBusyProductId === product.id}
+                                onClick={() => setConfirmDeleteImageProductId(product.id)}
+                                className="w-full inline-flex items-center justify-center gap-1 border border-zinc-800 bg-[#09090B] px-1.5 py-1 text-[11px] text-red-300 hover:border-red-500/60 hover:bg-red-950/30 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                <span>Delete</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <h3 className="font-display text-base font-semibold text-zinc-100">
-                    {product.name}
-                  </h3>
-                  {product.description && (
-                    <p className="text-xs text-zinc-400">{product.description}</p>
-                  )}
+
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+                      <span className="capitalize text-[#D4AF37] font-medium">
+                        {product.category}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-tabular text-zinc-400">{product.sku}</span>
+                    </div>
+                    <h3 className="font-display text-base font-semibold text-zinc-100">
+                      {product.name}
+                    </h3>
+                    {product.description && (
+                      <p className="text-xs text-zinc-400">{product.description}</p>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-6 shrink-0">
@@ -963,6 +1243,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 >
                                   +5
                                 </button>
+                                {product.variants.length > 1 && (
+                                  <button
+                                    type="button"
+                                    disabled={!isOnline || adjustingId === v.id}
+                                    onClick={() =>
+                                      handleDeleteVariant(v.id, `${v.size} · ${v.colour}`)
+                                    }
+                                    aria-label={`Delete variant ${v.size} ${v.colour} from ${product.name}`}
+                                    title="Delete size/colour variant"
+                                    className="h-7 w-7 flex items-center justify-center border border-zinc-800 bg-[#09090B] text-zinc-500 hover:border-red-500/60 hover:text-red-300 disabled:opacity-40 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           )}

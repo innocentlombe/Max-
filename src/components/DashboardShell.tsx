@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
   Bell,
@@ -6,12 +6,14 @@ import {
   Building2,
   CreditCard,
   Globe,
+  KeyRound,
   LayoutDashboard,
   Lock,
   LogOut,
   Menu,
   Package,
   RefreshCw,
+  ScrollText,
   ShoppingBag,
   Truck,
   UserCheck,
@@ -26,14 +28,21 @@ import type {
   PlanningItem,
 } from '../types.ts';
 import { fetchDashboardLockStatus, setDashboardUnlockToken } from '../lib/api.ts';
+import { DEFAULT_CEO_IMAGE_PATH } from '../lib/image.ts';
 import { OverviewView } from './OverviewView.tsx';
 import { BusinessSettingsView } from './BusinessSettingsView.tsx';
 import { AccessTeamView } from './AccessTeamView.tsx';
 import { NotificationsView } from './NotificationsView.tsx';
+import { AuditLogView } from './AuditLogView.tsx';
 import { InventoryView } from './InventoryView.tsx';
 import { PosView } from './PosView.tsx';
 import { DepartmentModuleView } from './DepartmentModuleView.tsx';
 import { DashboardLockGate } from './DashboardLockGate.tsx';
+import { PWAInstallButton } from './PWAInstallButton.tsx';
+import { ChangePasswordModal } from './ChangePasswordModal.tsx';
+import { NotificationBellPopover } from './NotificationBellPopover.tsx';
+import { LivePushToast } from './LivePushToast.tsx';
+import { usePushNotifications } from '../hooks/usePushNotifications.ts';
 
 interface DashboardShellProps {
   data: DashboardPayload;
@@ -133,6 +142,13 @@ const NAV_ITEMS: NavItem[] = [
     section: 'governance',
   },
   {
+    id: 'audit-log',
+    label: 'Audit Log',
+    subtitle: 'Settings & passcode history',
+    icon: ScrollText,
+    section: 'governance',
+  },
+  {
     id: 'settings',
     label: 'Settings',
     subtitle: 'Business configuration',
@@ -155,11 +171,36 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [lockStatus, setLockStatus] = useState({
     loading: true,
     configured: false,
     envManaged: false,
+    fingerprintEnrolled: false,
   });
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [data.businessSettings.ceoImageUrl]);
+
+  const refreshLockStatus = () => {
+    if (!isOnline) {
+      setLockStatus((prev) => ({ ...prev, loading: false }));
+      return;
+    }
+    fetchDashboardLockStatus()
+      .then((res) => {
+        setLockStatus({
+          loading: false,
+          configured: res.configured,
+          envManaged: res.envManaged,
+          fingerprintEnrolled: Boolean(res.fingerprintEnrolled),
+        });
+      })
+      .catch(() => {
+        setLockStatus((prev) => ({ ...prev, loading: false }));
+      });
+  };
 
   useEffect(() => {
     if (!isOnline) {
@@ -174,6 +215,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
             loading: false,
             configured: res.configured,
             envManaged: res.envManaged,
+            fingerprintEnrolled: Boolean(res.fingerprintEnrolled),
           });
         }
       })
@@ -193,10 +235,12 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
     isOwner || data.profile.role === 'manager' || data.profile.role === 'cashier';
   const activeItem = NAV_ITEMS.find((n) => n.id === activeDept) || NAV_ITEMS[1];
 
-  const handleSelectDept = (id: DepartmentId) => {
+  const handleSelectDept = useCallback((id: DepartmentId) => {
     setActiveDept(id);
     setMobileMenuOpen(false);
-  };
+  }, []);
+
+  const push = usePushNotifications(isOnline, handleSelectDept);
 
   const handleLockDashboards = () => {
     setDashboardUnlockToken(null);
@@ -239,14 +283,21 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                   </span>
                 </span>
               </span>
-              {isLocked && (
-                <Lock
-                  aria-label="Password protected"
-                  className={`h-3.5 w-3.5 shrink-0 ${
-                    active ? 'text-[#D4AF37]' : 'text-zinc-600'
-                  }`}
-                />
-              )}
+              <span className="flex items-center gap-1.5 shrink-0">
+                {item.id === 'notifications' && push.unreadCount > 0 && (
+                  <span className="font-mono-tabular text-[11px] font-semibold text-[#D4AF37]">
+                    {push.unreadCount > 99 ? '99+' : push.unreadCount}
+                  </span>
+                )}
+                {isLocked && (
+                  <Lock
+                    aria-label="Password protected"
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      active ? 'text-[#D4AF37]' : 'text-zinc-600'
+                    }`}
+                  />
+                )}
+              </span>
             </button>
           );
         })}
@@ -268,7 +319,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                 {data.businessSettings.businessName} IEMS
               </p>
               <p className="text-[11px] text-zinc-500 truncate">
-                {data.businessSettings.currencyCode} ({data.businessSettings.currencySymbol}) · Stage 2
+                {data.businessSettings.currencyCode} ({data.businessSettings.currencySymbol}) · Live
               </p>
             </div>
           </div>
@@ -295,7 +346,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
         <div className="flex items-center gap-3 min-w-0">
           {!avatarError ? (
             <img
-              src="/src/assets/images/innowear_ceo_avatar_1795380545501.jpg"
+              src={data.businessSettings.ceoImageUrl || DEFAULT_CEO_IMAGE_PATH}
               alt={data.profile.displayName}
               referrerPolicy="no-referrer"
               onError={() => setAvatarError(true)}
@@ -315,6 +366,20 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
             </p>
           </div>
         </div>
+
+        {isOwner && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setChangePasswordOpen(true);
+            }}
+            className="min-h-[40px] w-full flex items-center justify-center gap-2 border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-2 text-xs font-medium text-[#F3E5AB] hover:bg-[#D4AF37]/20 transition-colors cursor-pointer"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>Change Password</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -380,6 +445,24 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <NotificationBellPopover
+              isOnline={isOnline}
+              supported={push.supported}
+              inIframe={push.inIframe}
+              isCurrentDeviceSubscribed={push.isCurrentDeviceSubscribed}
+              unreadCount={push.unreadCount}
+              notifications={push.notifications}
+              subscribing={push.subscribing}
+              sendingTest={push.sendingTest}
+              error={push.error}
+              notice={push.notice}
+              onEnablePush={() => push.enablePushNotifications()}
+              onSendTest={push.sendTestPush}
+              onMarkRead={push.markRead}
+              onMarkAllRead={push.markAllRead}
+              onOpenCenter={(dept) => handleSelectDept(dept || 'notifications')}
+            />
+            <PWAInstallButton variant="header" />
             {isUnlocked && (
               <button
                 type="button"
@@ -427,6 +510,10 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                 setIsUnlocked(true);
                 setLockStatus((prev) => ({ ...prev, configured }));
               }}
+              onFingerprintEnrolled={() => {
+                setIsUnlocked(true);
+                setLockStatus((prev) => ({ ...prev, fingerprintEnrolled: true }));
+              }}
               onReturnToCashier={() => handleSelectDept('pos')}
             />
           ) : (
@@ -443,9 +530,12 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                 <PosView
                   settings={data.businessSettings}
                   canSell={canSellPos}
+                  canDeleteReceipts={canManageInventory}
+                  isOwner={isOwner}
                   isOnline={isOnline}
                   onSaleCompleted={onRefresh}
                   onGoToInventory={() => handleSelectDept('inventory')}
+                  onSettingsUpdated={onSettingsUpdated}
                 />
               )}
               {activeDept === 'inventory' && (
@@ -462,6 +552,9 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                   isOwner={isOwner}
                   isOnline={isOnline}
                   onUpdated={onSettingsUpdated}
+                  onManageStaff={() => handleSelectDept('employees')}
+                  onViewAuditLog={() => handleSelectDept('audit-log')}
+                  onFingerprintChanged={refreshLockStatus}
                 />
               )}
               {activeDept === 'employees' && (
@@ -474,6 +567,17 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
               {activeDept === 'notifications' && (
                 <NotificationsView
                   isOwner={isOwner}
+                  canManage={canManageInventory}
+                  isOnline={isOnline}
+                  settings={data.businessSettings}
+                  fallbackLogs={data.auditLogs}
+                  push={push}
+                  onNavigate={handleSelectDept}
+                />
+              )}
+              {activeDept === 'audit-log' && (
+                <AuditLogView
+                  isOwner={isOwner}
                   isOnline={isOnline}
                   settings={data.businessSettings}
                   fallbackLogs={data.auditLogs}
@@ -484,7 +588,8 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                 activeDept !== 'inventory' &&
                 activeDept !== 'settings' &&
                 activeDept !== 'employees' &&
-                activeDept !== 'notifications' && (
+                activeDept !== 'notifications' &&
+                activeDept !== 'audit-log' && (
                   <DepartmentModuleView
                     department={activeDept}
                     settings={data.businessSettings}
@@ -495,6 +600,25 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
           )}
         </main>
       </div>
+
+      <ChangePasswordModal
+        isOpen={changePasswordOpen}
+        isOwner={isOwner}
+        isOnline={isOnline}
+        lockStatus={lockStatus}
+        onClose={() => setChangePasswordOpen(false)}
+        onPasscodeUpdated={(configured) => {
+          setIsUnlocked(true);
+          setLockStatus((prev) => ({ ...prev, configured }));
+        }}
+        onFingerprintChanged={refreshLockStatus}
+      />
+
+      <LivePushToast
+        toast={push.liveToast}
+        onDismiss={push.dismissToast}
+        onOpen={(dept) => handleSelectDept(dept)}
+      />
     </div>
   );
 };

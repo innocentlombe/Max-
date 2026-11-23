@@ -27,6 +27,7 @@ export interface BusinessSettings {
   phone: string;
   email: string;
   receiptFooter: string;
+  ceoImageUrl?: string;
   updatedByUid: string | null;
   updatedAt: string;
 }
@@ -95,6 +96,7 @@ export interface ProductWithVariants {
   costPriceZmw: number;
   sellingPriceZmw: number;
   description: string;
+  imageUrl: string;
   isActive: boolean;
   createdByUid: string;
   createdAt: string;
@@ -170,6 +172,42 @@ export interface DashboardPayload {
   cachedAt?: string;
 }
 
+export type AuditLogScope = 'all' | 'admin' | 'settings' | 'passcode';
+
+export interface WebauthnCredentialSummary {
+  id: number;
+  credentialId: string;
+  deviceName: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface PushSubscriptionSummary {
+  id: number;
+  endpoint: string;
+  deviceLabel: string;
+  notifySales: boolean;
+  notifyLowStock: boolean;
+  notifySecurity: boolean;
+  notifyCustom: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PushNotificationItem {
+  id: number;
+  category: 'sale' | 'low_stock' | 'security' | 'announcement';
+  severity: 'info' | 'success' | 'warning' | 'critical';
+  title: string;
+  body: string;
+  targetDepartment: string;
+  targetAudience: 'all' | 'management' | 'owner';
+  actorUid: string;
+  actorEmail: string;
+  createdAt: string;
+  isRead: boolean;
+}
+
 export type DepartmentId =
   | 'overview'
   | 'pos'
@@ -182,4 +220,5 @@ export type DepartmentId =
   | 'employees'
   | 'reports'
   | 'notifications'
+  | 'audit-log'
   | 'settings';

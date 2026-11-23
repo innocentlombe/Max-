@@ -110,6 +110,7 @@ export async function createProductWithVariants(
     costPriceZmw: number;
     sellingPriceZmw: number;
     description: string;
+    imageUrl?: string;
     variants: Array<{
       size: string;
       colour: string;
@@ -129,6 +130,7 @@ export async function createProductWithVariants(
           costPriceZmw: input.costPriceZmw,
           sellingPriceZmw: input.sellingPriceZmw,
           description: input.description,
+          imageUrl: input.imageUrl || '',
           createdByUid: actorUid,
         })
         .returning();
@@ -296,6 +298,115 @@ export async function deleteProductById(
   } catch (error: any) {
     console.error('Failed to delete product:', error);
     throw new Error(error?.message || 'Failed to delete product.', { cause: error });
+  }
+}
+
+export async function updateProductImage(
+  actorUid: string,
+  actorEmail: string,
+  productId: number,
+  imageUrl: string
+): Promise<{ id: number; imageUrl: string; name: string }> {
+  try {
+    const existingRows = await db
+      .select()
+      .from(products)
+      .where(and(eq(products.id, productId), eq(products.isActive, true)))
+      .limit(1);
+
+    if (existingRows.length === 0) {
+      throw new Error('Product not found.');
+    }
+
+    const target = existingRows[0];
+    const [updated] = await db
+      .update(products)
+      .set({
+        imageUrl,
+        updatedAt: new Date(),
+      })
+      .where(eq(products.id, productId))
+      .returning({
+        id: products.id,
+        imageUrl: products.imageUrl,
+        name: products.name,
+      });
+
+    const isRemoving = imageUrl === '';
+    await recordAuditLog({
+      actorUid,
+      actorEmail,
+      action: isRemoving ? 'PRODUCT_IMAGE_DELETED' : 'PRODUCT_IMAGE_UPDATED',
+      target: target.sku,
+      details: isRemoving
+        ? `Deleted picture from ${target.category} product "${target.name}"`
+        : `Updated picture on ${target.category} product "${target.name}"`,
+    });
+
+    return updated;
+  } catch (error: any) {
+    console.error('Failed to update product image:', error);
+    throw new Error(error?.message || 'Failed to update product picture.', { cause: error });
+  }
+}
+
+export async function deleteVariantById(
+  actorUid: string,
+  actorEmail: string,
+  variantId: number
+): Promise<{ deleted: boolean; variantId: number }> {
+  try {
+    const existing = await db
+      .select({
+        id: productVariants.id,
+        productId: productVariants.productId,
+        size: productVariants.size,
+        colour: productVariants.colour,
+        sku: products.sku,
+        productName: products.name,
+      })
+      .from(productVariants)
+      .innerJoin(products, eq(productVariants.productId, products.id))
+      .where(eq(productVariants.id, variantId))
+      .limit(1);
+
+    if (existing.length === 0) {
+      throw new Error('Size/colour variant not found.');
+    }
+
+    const allForProduct = await db
+      .select({ id: productVariants.id })
+      .from(productVariants)
+      .where(eq(productVariants.productId, existing[0].productId));
+
+    if (allForProduct.length <= 1) {
+      throw new Error('Cannot delete the last remaining size/colour variant. Delete the product instead.');
+    }
+
+    const linkedSales = await db
+      .select({ id: saleItems.id })
+      .from(saleItems)
+      .where(eq(saleItems.variantId, variantId))
+      .limit(1);
+
+    if (linkedSales.length > 0) {
+      throw new Error('Cannot delete a variant with past POS receipts. Adjust stock to 0 instead.');
+    }
+
+    await db.delete(productVariants).where(eq(productVariants.id, variantId));
+
+    await recordAuditLog({
+      actorUid,
+      actorEmail,
+      action: 'PRODUCT_VARIANT_DELETED',
+      target: existing[0].sku,
+      details: `Deleted ${existing[0].size} · ${existing[0].colour} variant from "${existing[0].productName}"`,
+    });
+
+    return { deleted: true, variantId };
+  } catch (error: any) {
+    console.error('Failed to delete variant:', error);
+    throw new Error(error?.message || 'Failed to delete variant.', { cause: error });
   }
 }
 
@@ -592,6 +703,79 @@ export async function listSalesOrders(limit = 40): Promise<SaleWithItems[]> {
   }
 }
 
+export async function deleteSaleById(
+  actorUid: string,
+  actorEmail: string,
+  saleId: number
+): Promise<{ deleted: boolean; receiptNumber: string }> {
+  try {
+    const settings = await getBusinessSettings();
+    const existingOrders = await db
+      .select()
+      .from(salesOrders)
+      .where(eq(salesOrders.id, saleId))
+      .limit(1);
+
+    if (existingOrders.length === 0) {
+      throw new Error('Receipt not found or already deleted.');
+    }
+
+    const order = existingOrders[0];
+    const items = await db
+      .select()
+      .from(saleItems)
+      .where(eq(saleItems.saleId, saleId));
+
+    let restoredUnits = 0;
+
+    await db.transaction(async (tx) => {
+      for (const item of items) {
+        const variantRows = await tx
+          .select({ id: productVariants.id })
+          .from(productVariants)
+          .where(eq(productVariants.id, item.variantId))
+          .limit(1);
+
+        if (variantRows.length > 0 && item.quantity > 0) {
+          await tx
+            .update(productVariants)
+            .set({
+              stockQty: sql`${productVariants.stockQty} + ${item.quantity}`,
+              updatedAt: new Date(),
+            })
+            .where(eq(productVariants.id, item.variantId));
+
+          await tx.insert(stockMovements).values({
+            variantId: item.variantId,
+            productId: item.productId,
+            changeQty: item.quantity,
+            reason: 'adjustment',
+            reference: `Void ${order.receiptNumber}`,
+            actorUid,
+          });
+
+          restoredUnits += item.quantity;
+        }
+      }
+
+      await tx.delete(salesOrders).where(eq(salesOrders.id, saleId));
+    });
+
+    await recordAuditLog({
+      actorUid,
+      actorEmail,
+      action: 'POS_RECEIPT_DELETED',
+      target: order.receiptNumber,
+      details: `Deleted receipt ${order.receiptNumber} (${order.customerName}, ${settings.currencySymbol} ${order.totalZmw.toFixed(2)}) and restored ${restoredUnits} unit(s) to stock`,
+    });
+
+    return { deleted: true, receiptNumber: order.receiptNumber };
+  } catch (error: any) {
+    console.error('Failed to delete receipt:', error);
+    throw new Error(error?.message || 'Failed to delete receipt.', { cause: error });
+  }
+}
+
 export async function getOperationalSummary() {
   try {
     const [allVariants, allSales] = await Promise.all([
@@ -630,3 +814,33 @@ export async function getOperationalSummary() {
     };
   }
 }
+
+export async function findLowStockVariantsByIds(variantIds: number[]): Promise<
+  Array<{
+    variantId: number;
+    productName: string;
+    sku: string;
+    size: string;
+    colour: string;
+    stockQty: number;
+    reorderLevel: number;
+  }>
+> {
+  if (variantIds.length === 0) return [];
+  const rows = await db
+    .select({
+      variantId: productVariants.id,
+      productName: products.name,
+      sku: products.sku,
+      size: productVariants.size,
+      colour: productVariants.colour,
+      stockQty: productVariants.stockQty,
+      reorderLevel: productVariants.reorderLevel,
+    })
+    .from(productVariants)
+    .innerJoin(products, eq(productVariants.productId, products.id))
+    .where(and(inArray(productVariants.id, variantIds), eq(products.isActive, true)));
+
+  return rows.filter((r) => r.stockQty <= r.reorderLevel);
+}
+

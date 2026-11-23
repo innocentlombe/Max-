@@ -1,5 +1,5 @@
-import { NextFunction, Request, Response } from 'express';
-import { DecodedIdToken } from 'firebase-admin/auth';
+import type { NextFunction, Request, Response } from 'express';
+import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { getDashboardLockRecord, getOrSyncProfile } from '../db/repository.ts';
 import {
@@ -106,9 +106,9 @@ export const requireDashboardUnlocked = async (
   }
 
   try {
-    const envCode = getEnvManagementPasscode();
-    const record = envCode ? null : await getDashboardLockRecord();
-    const configured = Boolean(envCode || record);
+    const record = await getDashboardLockRecord();
+    const envCode = record ? null : getEnvManagementPasscode();
+    const configured = Boolean(record || envCode);
 
     if (!configured) {
       return res.status(423).json({

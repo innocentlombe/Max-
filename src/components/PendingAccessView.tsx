@@ -51,8 +51,8 @@ export const PendingAccessView: React.FC<PendingAccessViewProps> = ({
         </div>
 
         <p className="mt-6 text-xs text-zinc-500 leading-relaxed">
-          Contact the InnoWear CEO to authorize this email address under Access & Team, or promote
-          the account via the database administration console.
+          Ask the InnoWear CEO / Owner to pre-authorize this email address under Employees → Staff &
+          Permissions before signing in again.
         </p>
 
         <button

@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Minus, Plus, Receipt, Search, ShoppingBag, Trash2 } from 'lucide-react';
+import {
+  Camera,
+  CheckCircle2,
+  Minus,
+  Plus,
+  Receipt,
+  Search,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react';
 import type {
   BusinessSettings,
   ProductCategory,
@@ -7,15 +16,27 @@ import type {
   ProductWithVariants,
   SaleWithItems,
 } from '../types.ts';
-import { createSale, fetchProducts, fetchSales, formatZmw } from '../lib/api.ts';
+import {
+  createSale,
+  deleteCeoPicture,
+  deleteSaleReceipt,
+  fetchProducts,
+  fetchSales,
+  formatZmw,
+  updateCeoPicture,
+} from '../lib/api.ts';
+import { compressImageFile, DEFAULT_CEO_IMAGE_PATH } from '../lib/image.ts';
 import { PosReceipt } from './PosReceipt.tsx';
 
 interface PosViewProps {
   settings: BusinessSettings;
   canSell: boolean;
+  canDeleteReceipts?: boolean;
+  isOwner?: boolean;
   isOnline: boolean;
   onSaleCompleted: () => void;
   onGoToInventory: () => void;
+  onSettingsUpdated?: (next: BusinessSettings) => void;
 }
 
 interface CartLine {
@@ -40,15 +61,19 @@ const PAYMENT_LABELS: Record<'cash' | 'airtel_money' | 'mtn_momo' | 'card', stri
 export const PosView: React.FC<PosViewProps> = ({
   settings,
   canSell,
+  canDeleteReceipts = false,
+  isOwner = false,
   isOnline,
   onSaleCompleted,
   onGoToInventory,
+  onSettingsUpdated,
 }) => {
   const [tab, setTab] = useState<'terminal' | 'history'>('terminal');
   const [products, setProducts] = useState<ProductWithVariants[]>([]);
   const [sales, setSales] = useState<SaleWithItems[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Catalog filter
   const [search, setSearch] = useState('');
@@ -68,6 +93,77 @@ export const PosView: React.FC<PosViewProps> = ({
   // Active Receipt Modal & Last Recorded Confirmation
   const [activeReceipt, setActiveReceipt] = useState<SaleWithItems | null>(null);
   const [lastCompletedSale, setLastCompletedSale] = useState<SaleWithItems | null>(null);
+  const [brokenImageIds, setBrokenImageIds] = useState<Record<number, boolean>>({});
+  const [ceoImgError, setCeoImgError] = useState(false);
+  const [ceoPhotoBusy, setCeoPhotoBusy] = useState(false);
+  const [confirmDeleteSaleId, setConfirmDeleteSaleId] = useState<number | null>(null);
+  const [deletingSaleId, setDeletingSaleId] = useState<number | null>(null);
+
+  const ceoPhotoSrc = settings.ceoImageUrl || DEFAULT_CEO_IMAGE_PATH;
+
+  useEffect(() => {
+    setCeoImgError(false);
+  }, [ceoPhotoSrc]);
+
+  const handleUploadCeoPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !isOwner || !isOnline) return;
+    setCeoPhotoBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const dataUrl = await compressImageFile(file, 480);
+      const res = await updateCeoPicture(dataUrl);
+      onSettingsUpdated?.(res.businessSettings);
+      setNotice('CEO picture updated on Cashier front.');
+    } catch (err: any) {
+      setError(err?.message || 'Unable to update CEO picture.');
+    } finally {
+      setCeoPhotoBusy(false);
+    }
+  };
+
+  const handleDeleteCustomCeoPhoto = async () => {
+    if (!isOwner || !isOnline || ceoPhotoBusy) return;
+    setCeoPhotoBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await deleteCeoPicture();
+      onSettingsUpdated?.(res.businessSettings);
+      setNotice('Restored default CEO portrait.');
+    } catch (err: any) {
+      setError(err?.message || 'Unable to remove custom CEO picture.');
+    } finally {
+      setCeoPhotoBusy(false);
+    }
+  };
+
+  const handleDeleteReceipt = async (sale: SaleWithItems) => {
+    if (!canDeleteReceipts || !isOnline || deletingSaleId === sale.id) return;
+    setDeletingSaleId(sale.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await deleteSaleReceipt(sale.id);
+      setConfirmDeleteSaleId(null);
+      if (activeReceipt?.id === sale.id) {
+        setActiveReceipt(null);
+      }
+      if (lastCompletedSale?.id === sale.id) {
+        setLastCompletedSale(null);
+      }
+      setNotice(`Deleted receipt ${res.receiptNumber} and restored stock.`);
+      await loadPosData();
+      onSaleCompleted();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to delete receipt.');
+      throw err;
+    } finally {
+      setDeletingSaleId(null);
+    }
+  };
 
   const loadPosData = async () => {
     if (!isOnline) {
@@ -208,22 +304,70 @@ export const PosView: React.FC<PosViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header & Mode Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-5">
-        <div>
-          <p className="text-xs text-[#D4AF37] font-medium mb-1">
-            POS · Sales and receipts
-          </p>
-          <h1 className="font-display text-2xl font-semibold text-zinc-50">
-            Point of Sale & Receipts
-          </h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Record customer purchases in {settings.currencyCode} ({settings.currencySymbol}),
-            issue itemized receipts, and automatically reduce variant stock.
-          </p>
+      {/* Front of Cashier: CEO Portrait & Terminal Header */}
+      <section className="border border-zinc-800 bg-[#111114] p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 min-w-0">
+          <div className="relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 border border-[#D4AF37]/60 bg-[#09090B] overflow-hidden flex items-center justify-center">
+            {!ceoImgError ? (
+              <img
+                src={ceoPhotoSrc}
+                alt={`${settings.businessName} CEO portrait`}
+                referrerPolicy="no-referrer"
+                onError={() => setCeoImgError(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span className="font-display text-xl font-semibold text-[#D4AF37]">
+                {settings.businessName.slice(0, 2).toUpperCase()}
+              </span>
+            )}
+          </div>
+
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-[#D4AF37] font-medium">CEO / Owner</span>
+              <span className="text-zinc-600" aria-hidden="true">·</span>
+              <span className="text-zinc-300 font-medium">{settings.businessName}</span>
+              <span className="text-zinc-600" aria-hidden="true">·</span>
+              <span className="text-zinc-400">{settings.headquarters}</span>
+            </div>
+            <h1 className="font-display text-2xl font-semibold text-zinc-50">
+              Cashier POS & Receipts
+            </h1>
+            <p className="text-xs sm:text-sm text-zinc-400">
+              {settings.tagline} · Checkout in {settings.currencyCode} ({settings.currencySymbol})
+            </p>
+
+            {isOwner && isOnline && (
+              <div className="pt-1.5 flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-medium text-[#F3E5AB] hover:bg-[#D4AF37]/20 cursor-pointer whitespace-nowrap">
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>{ceoPhotoBusy ? 'Uploading...' : 'Upload CEO Picture'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={ceoPhotoBusy}
+                    onChange={handleUploadCeoPhoto}
+                    className="sr-only"
+                  />
+                </label>
+                {settings.ceoImageUrl && (
+                  <button
+                    type="button"
+                    disabled={ceoPhotoBusy}
+                    onClick={handleDeleteCustomCeoPhoto}
+                    className="inline-flex items-center gap-1 border border-zinc-800 bg-[#09090B] px-3 py-1.5 text-xs text-red-300 hover:border-red-500/60 hover:bg-red-950/30 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete Picture</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center border border-zinc-800 bg-[#111114] p-0.5 text-xs shrink-0 self-start">
+        <div className="flex items-center border border-zinc-800 bg-[#09090B] p-0.5 text-xs shrink-0 self-start lg:self-center">
           <button
             type="button"
             onClick={() => setTab('terminal')}
@@ -247,7 +391,7 @@ export const PosView: React.FC<PosViewProps> = ({
             Receipts ({sales.length})
           </button>
         </div>
-      </div>
+      </section>
 
       {error && (
         <div
@@ -255,6 +399,12 @@ export const PosView: React.FC<PosViewProps> = ({
           className="border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm text-red-200"
         >
           {error}
+        </div>
+      )}
+
+      {notice && (
+        <div className="border border-emerald-500/40 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-200">
+          {notice}
         </div>
       )}
 
@@ -301,6 +451,8 @@ export const PosView: React.FC<PosViewProps> = ({
         <PosReceipt
           sale={activeReceipt}
           settings={settings}
+          canDelete={canDeleteReceipts && isOnline}
+          onDelete={handleDeleteReceipt}
           onClose={() => setActiveReceipt(null)}
         />
       )}
@@ -374,14 +526,27 @@ export const PosView: React.FC<PosViewProps> = ({
                     className="border border-zinc-800 bg-[#111114] p-4 space-y-3"
                   >
                     <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <p className="text-[11px] capitalize text-[#D4AF37]">
-                          {product.category} ·{' '}
-                          <span className="font-mono-tabular text-zinc-500">{product.sku}</span>
-                        </p>
-                        <h3 className="font-display text-sm font-semibold text-zinc-100 mt-0.5">
-                          {product.name}
-                        </h3>
+                      <div className="flex items-start gap-3 min-w-0">
+                        {product.imageUrl && !brokenImageIds[product.id] && (
+                          <img
+                            src={product.imageUrl}
+                            alt={product.name}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenImageIds((prev) => ({ ...prev, [product.id]: true }))
+                            }
+                            className="h-14 w-14 shrink-0 border border-zinc-800 object-cover bg-[#09090B]"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-[11px] capitalize text-[#D4AF37]">
+                            {product.category} ·{' '}
+                            <span className="font-mono-tabular text-zinc-500">{product.sku}</span>
+                          </p>
+                          <h3 className="font-display text-sm font-semibold text-zinc-100 mt-0.5 truncate">
+                            {product.name}
+                          </h3>
+                        </div>
                       </div>
                       <p className="font-mono-tabular text-sm font-semibold text-zinc-50 shrink-0">
                         {formatZmw(product.sellingPriceZmw, settings.currencySymbol)}
@@ -667,14 +832,47 @@ export const PosView: React.FC<PosViewProps> = ({
                       {formatZmw(sale.totalZmw, settings.currencySymbol)}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setActiveReceipt(sale)}
-                        className="inline-flex items-center gap-1 border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#D4AF37] cursor-pointer"
-                      >
-                        <Receipt className="h-3 w-3" />
-                        View
-                      </button>
+                      {confirmDeleteSaleId === sale.id ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deletingSaleId === sale.id}
+                            onClick={() => handleDeleteReceipt(sale)}
+                            className="border border-red-500/60 bg-red-950/50 px-2.5 py-1 text-[11px] font-medium text-red-200 hover:bg-red-900/60 disabled:opacity-40 cursor-pointer"
+                          >
+                            {deletingSaleId === sale.id ? 'Deleting...' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteSaleId(null)}
+                            className="border border-zinc-700 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setActiveReceipt(sale)}
+                            className="inline-flex items-center gap-1 border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#D4AF37] cursor-pointer"
+                          >
+                            <Receipt className="h-3 w-3" />
+                            <span>View</span>
+                          </button>
+                          {canDeleteReceipts && isOnline && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteSaleId(sale.id)}
+                              aria-label={`Delete receipt ${sale.receiptNumber}`}
+                              className="inline-flex items-center gap-1 border border-zinc-800 bg-[#09090B] px-2.5 py-1 text-[11px] text-red-300 hover:border-red-500/60 hover:bg-red-950/30 cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))

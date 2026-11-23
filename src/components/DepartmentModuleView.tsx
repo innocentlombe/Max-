@@ -6,7 +6,7 @@ import { formatZmw } from '../lib/api.ts';
 interface DepartmentModuleViewProps {
   department: Exclude<
     DepartmentId,
-    'overview' | 'pos' | 'inventory' | 'settings' | 'employees' | 'notifications'
+    'overview' | 'pos' | 'inventory' | 'settings' | 'employees' | 'notifications' | 'audit-log'
   >;
   settings: BusinessSettings;
   onBack: () => void;
@@ -26,7 +26,7 @@ interface DepartmentBlueprint {
 const BLUEPRINTS: Record<
   Exclude<
     DepartmentId,
-    'overview' | 'pos' | 'inventory' | 'settings' | 'employees' | 'notifications'
+    'overview' | 'pos' | 'inventory' | 'settings' | 'employees' | 'notifications' | 'audit-log'
   >,
   DepartmentBlueprint
 > = {

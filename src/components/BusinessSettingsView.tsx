@@ -1,19 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { Check, KeyRound, Lock } from 'lucide-react';
+import { Camera, Check, Copy, Globe, KeyRound, Lock, Trash2 } from 'lucide-react';
 import type { BusinessSettings } from '../types.ts';
 import {
   changeDashboardLock,
-  fetchDashboardLockStatus,
+  deleteCeoPicture,
   formatZmw,
+  resetDashboardLockAsAdmin,
   saveBusinessSettings,
   setDashboardUnlockToken,
+  updateCeoPicture,
 } from '../lib/api.ts';
+import { compressImageFile, DEFAULT_CEO_IMAGE_PATH } from '../lib/image.ts';
+import { FingerprintPanel } from './FingerprintPanel.tsx';
+import { PWAInstallButton } from './PWAInstallButton.tsx';
 
 interface BusinessSettingsViewProps {
   settings: BusinessSettings;
   isOwner: boolean;
   isOnline: boolean;
   onUpdated: (next: BusinessSettings) => void;
+  onManageStaff?: () => void;
+  onViewAuditLog?: () => void;
+  onFingerprintChanged?: () => void;
 }
 
 const FISCAL_MONTHS = [
@@ -36,6 +44,9 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
   isOwner,
   isOnline,
   onUpdated,
+  onManageStaff,
+  onViewAuditLog,
+  onFingerprintChanged,
 }) => {
   const [form, setForm] = useState({
     businessName: settings.businessName,
@@ -56,20 +67,30 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
 
   // Dashboard Lock Password Management
-  const [envManagedLock, setEnvManagedLock] = useState(false);
   const [currentLockPassword, setCurrentLockPassword] = useState('');
   const [newLockPassword, setNewLockPassword] = useState('');
   const [confirmLockPassword, setConfirmLockPassword] = useState('');
   const [savingLock, setSavingLock] = useState(false);
   const [lockError, setLockError] = useState<string | null>(null);
   const [lockSuccess, setLockSuccess] = useState<string | null>(null);
+  const [resetWithoutCurrent, setResetWithoutCurrent] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [ceoPhotoBusy, setCeoPhotoBusy] = useState(false);
+  const [ceoImgError, setCeoImgError] = useState(false);
 
-  useEffect(() => {
-    if (!isOwner || !isOnline) return;
-    fetchDashboardLockStatus()
-      .then((res) => setEnvManagedLock(res.envManaged))
-      .catch(() => {});
-  }, [isOwner, isOnline]);
+  const appOrigin =
+    typeof window !== 'undefined' ? window.location.origin : '';
+
+  const handleCopyUrl = async () => {
+    if (!appOrigin || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(appOrigin);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2500);
+    } catch {
+      // Clipboard blocked in restricted context
+    }
+  };
 
   useEffect(() => {
     setForm({
@@ -152,6 +173,95 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
           <h2 className="font-display text-base font-semibold text-zinc-100">
             01. Enterprise Identity
           </h2>
+
+          {/* CEO Portrait Card */}
+          <div className="border border-zinc-800/80 bg-[#09090B] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="h-16 w-16 shrink-0 border border-[#D4AF37]/50 bg-[#111114] overflow-hidden flex items-center justify-center">
+                {!ceoImgError ? (
+                  <img
+                    src={settings.ceoImageUrl || DEFAULT_CEO_IMAGE_PATH}
+                    alt={`${settings.businessName} CEO portrait`}
+                    referrerPolicy="no-referrer"
+                    onError={() => setCeoImgError(true)}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="font-display text-base font-semibold text-[#D4AF37]">
+                    {settings.businessName.slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-zinc-200">
+                  CEO Picture (Displayed on Front of Cashier)
+                </p>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Shown on the Cashier POS terminal and executive navigation.
+                </p>
+              </div>
+            </div>
+
+            {canEdit && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <label className="min-h-[36px] inline-flex items-center gap-1.5 border border-zinc-700 bg-[#111114] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-[#D4AF37] hover:text-[#F3E5AB] cursor-pointer whitespace-nowrap">
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>{ceoPhotoBusy ? 'Saving...' : 'Upload CEO Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={ceoPhotoBusy}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setError(null);
+                      setSavedNotice(false);
+                      setCeoPhotoBusy(true);
+                      try {
+                        const dataUrl = await compressImageFile(file, 480);
+                        const res = await updateCeoPicture(dataUrl);
+                        setCeoImgError(false);
+                        onUpdated(res.businessSettings);
+                        setSavedNotice(true);
+                      } catch (err: any) {
+                        setError(err?.message || 'Failed to upload CEO picture.');
+                      } finally {
+                        setCeoPhotoBusy(false);
+                      }
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+
+                {settings.ceoImageUrl && (
+                  <button
+                    type="button"
+                    disabled={ceoPhotoBusy}
+                    onClick={async () => {
+                      setError(null);
+                      setSavedNotice(false);
+                      setCeoPhotoBusy(true);
+                      try {
+                        const res = await deleteCeoPicture();
+                        setCeoImgError(false);
+                        onUpdated(res.businessSettings);
+                        setSavedNotice(true);
+                      } catch (err: any) {
+                        setError(err?.message || 'Failed to remove custom CEO picture.');
+                      } finally {
+                        setCeoPhotoBusy(false);
+                      }
+                    }}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 border border-red-500/50 bg-red-950/30 px-3 py-1.5 text-xs font-medium text-red-200 hover:bg-red-900/50 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete Custom</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
               <label className="block text-xs font-medium text-zinc-300 mb-2">
@@ -357,24 +467,43 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
 
       {isOwner && (
         <section className="border border-zinc-800 bg-[#111114] p-6 space-y-5">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-[#D4AF37]" />
-            <h2 className="font-display text-base font-semibold text-zinc-100">
-              04. Management Dashboard Lock Password
-            </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-[#D4AF37]" />
+              <h2 className="font-display text-base font-semibold text-zinc-100">
+                04. Management Dashboard Lock Password
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+              {onViewAuditLog && (
+                <button
+                  type="button"
+                  onClick={onViewAuditLog}
+                  className="text-xs font-medium text-zinc-300 hover:text-[#F3E5AB] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  View Audit Log →
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setLockError(null);
+                  setLockSuccess(null);
+                  setCurrentLockPassword('');
+                  setResetWithoutCurrent((prev) => !prev);
+                }}
+                className="text-xs font-medium text-[#D4AF37] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                {resetWithoutCurrent ? 'Use Current Password Instead' : 'Forgot Current Password?'}
+              </button>
+            </div>
           </div>
           <p className="text-xs text-zinc-400">
-            Protects all dashboards except the Cashier POS terminal. Cashiers remain on POS without
-            needing this password.
+            Protects all dashboards except the Cashier POS terminal. Only the Admin (CEO / Owner)
+            can change or reset this password.
           </p>
 
-          {envManagedLock ? (
-            <div className="border border-zinc-800 bg-[#09090B] px-4 py-3 text-xs text-zinc-300">
-              Controlled by the <span className="font-mono-tabular text-[#D4AF37]">MANAGEMENT_PASSCODE</span>{' '}
-              server environment secret. Update it in your Secrets settings to change the password.
-            </div>
-          ) : (
-            <form
+          <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!canEdit || savingLock) return;
@@ -390,11 +519,14 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
                 }
                 setSavingLock(true);
                 try {
-                  const res = await changeDashboardLock(currentLockPassword, newLockPassword);
+                  const res = resetWithoutCurrent
+                    ? await resetDashboardLockAsAdmin(newLockPassword)
+                    : await changeDashboardLock(currentLockPassword, newLockPassword);
                   setDashboardUnlockToken(res.unlockToken);
                   setCurrentLockPassword('');
                   setNewLockPassword('');
                   setConfirmLockPassword('');
+                  setResetWithoutCurrent(false);
                   setLockSuccess('Dashboard lock password updated.');
                 } catch (err: any) {
                   setLockError(err?.message || 'Unable to update lock password.');
@@ -418,21 +550,23 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    Current Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    disabled={!canEdit}
-                    autoComplete="current-password"
-                    value={currentLockPassword}
-                    onChange={(e) => setCurrentLockPassword(e.target.value)}
-                    className="min-h-[40px] w-full border border-zinc-800 bg-[#09090B] px-3 py-2 text-xs text-zinc-100 focus:border-[#D4AF37] focus:outline-none disabled:opacity-60"
-                  />
-                </div>
+              <div className={`grid grid-cols-1 ${resetWithoutCurrent ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-4`}>
+                {!resetWithoutCurrent && (
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      Current Password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      disabled={!canEdit}
+                      autoComplete="current-password"
+                      value={currentLockPassword}
+                      onChange={(e) => setCurrentLockPassword(e.target.value)}
+                      className="min-h-[40px] w-full border border-zinc-800 bg-[#09090B] px-3 py-2 text-xs text-zinc-100 focus:border-[#D4AF37] focus:outline-none disabled:opacity-60"
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                     New Password
@@ -471,11 +605,85 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
                   disabled={!canEdit || savingLock}
                   className="min-h-[40px] border border-[#D4AF37]/60 bg-[#D4AF37]/10 px-5 py-2 text-xs font-semibold text-[#F3E5AB] hover:bg-[#D4AF37]/20 disabled:opacity-50 cursor-pointer"
                 >
-                  {savingLock ? 'Updating...' : 'Update Lock Password'}
+                  {savingLock
+                    ? 'Saving...'
+                    : resetWithoutCurrent
+                      ? 'Reset Lock Password (Admin)'
+                      : 'Update Lock Password'}
                 </button>
               </div>
             </form>
-          )}
+
+          <div className="border-t border-zinc-800/80 pt-5 space-y-3">
+            <h3 className="font-display text-sm font-semibold text-zinc-100">
+              Fingerprint & Biometric Unlock
+            </h3>
+            <FingerprintPanel
+              isOnline={isOnline}
+              onChanged={onFingerprintChanged}
+            />
+          </div>
+        </section>
+      )}
+
+      {isOwner && (
+        <section className="border border-zinc-800 bg-[#111114] p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Globe className="h-4 w-4 text-[#D4AF37]" />
+              <h2 className="font-display text-base font-semibold text-zinc-100">
+                05. Publish & Device Sharing
+              </h2>
+            </div>
+            {onManageStaff && (
+              <button
+                type="button"
+                onClick={onManageStaff}
+                className="text-xs font-medium text-[#D4AF37] hover:underline self-start sm:self-auto cursor-pointer"
+              >
+                Authorize Staff Emails →
+              </button>
+            )}
+          </div>
+
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            Share the published app link below with authorized cashiers and managers for desktop,
+            Android, or iPhone access.
+          </p>
+
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              readOnly
+              value={appOrigin}
+              aria-label="Published application URL"
+              className="min-h-[42px] flex-1 border border-zinc-800 bg-[#09090B] px-3.5 py-2 font-mono-tabular text-xs text-zinc-200 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleCopyUrl}
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#E5C158] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              <span>{copiedUrl ? 'Copied Link' : 'Copy App Link'}</span>
+            </button>
+            <PWAInstallButton variant="header" />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-zinc-800/80 pt-4 text-xs">
+            <div className="border border-zinc-800/80 bg-[#09090B] p-3">
+              <p className="text-zinc-500">Cashier Terminal (POS)</p>
+              <p className="mt-1 font-medium text-emerald-400">Open on Sign-In</p>
+            </div>
+            <div className="border border-zinc-800/80 bg-[#09090B] p-3">
+              <p className="text-zinc-500">Management Lock</p>
+              <p className="mt-1 font-medium text-[#D4AF37]">Active (12 Modules)</p>
+            </div>
+            <div className="border border-zinc-800/80 bg-[#09090B] p-3">
+              <p className="text-zinc-500">Authentication</p>
+              <p className="mt-1 font-medium text-zinc-100">Google & Email Ready</p>
+            </div>
+          </div>
         </section>
       )}
     </div>

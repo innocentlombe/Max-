@@ -1,5 +1,5 @@
-import { desc, eq, asc } from 'drizzle-orm';
-import { DecodedIdToken } from 'firebase-admin/auth';
+import { desc, eq, asc, inArray, and } from 'drizzle-orm';
+import type { DecodedIdToken } from 'firebase-admin/auth';
 import { db } from './index.ts';
 import {
   auditLogs,
@@ -9,6 +9,7 @@ import {
   planningItems,
   profiles,
   roadmapStages,
+  webauthnCredentials,
   type Profile,
 } from './schema.ts';
 
@@ -356,7 +357,26 @@ export async function updateBusinessSettings(
   try {
     await ensureFoundationSeeded();
     const current = await db.select().from(businessSettings).limit(1);
-    const targetId = current[0].id;
+    const prev = current[0];
+    const targetId = prev.id;
+
+    const changes: string[] = [];
+    const trackChange = (label: string, beforeVal: string, afterVal: string) => {
+      if (beforeVal !== afterVal) {
+        changes.push(`${label}: "${beforeVal}" -> "${afterVal}"`);
+      }
+    };
+
+    trackChange('Trading Name', prev.businessName, input.businessName);
+    trackChange('Legal Name', prev.legalName, input.legalName);
+    trackChange('Tagline', prev.tagline, input.tagline);
+    trackChange('Currency Code', prev.currencyCode, input.currencyCode);
+    trackChange('Currency Symbol', prev.currencySymbol, input.currencySymbol);
+    trackChange('Fiscal Year Start', prev.fiscalYearStart, input.fiscalYearStart);
+    trackChange('Headquarters', prev.headquarters, input.headquarters);
+    trackChange('Phone', prev.phone, input.phone);
+    trackChange('Email', prev.email, input.email);
+    trackChange('Receipt Footer', prev.receiptFooter, input.receiptFooter);
 
     const updated = await db
       .update(businessSettings)
@@ -383,13 +403,53 @@ export async function updateBusinessSettings(
       actorEmail,
       action: 'BUSINESS_SETTINGS_UPDATED',
       target: input.businessName,
-      details: `Updated currency=${input.currencyCode} (${input.currencySymbol}), HQ=${input.headquarters}`,
+      details:
+        changes.length > 0
+          ? `Admin updated ${changes.join('; ')}`.slice(0, 500)
+          : `Admin saved business settings (no field changes; ${input.currencyCode} ${input.currencySymbol})`,
     });
 
     return updated[0];
   } catch (error) {
     console.error('Failed to update business settings:', error);
     throw new Error('Failed to save business settings.', { cause: error });
+  }
+}
+
+export async function updateCeoImageUrl(
+  actorUid: string,
+  actorEmail: string,
+  ceoImageUrl: string
+) {
+  try {
+    await ensureFoundationSeeded();
+    const current = await db.select().from(businessSettings).limit(1);
+    const prev = current[0];
+    const updated = await db
+      .update(businessSettings)
+      .set({
+        ceoImageUrl,
+        updatedByUid: actorUid,
+        updatedAt: new Date(),
+      })
+      .where(eq(businessSettings.id, prev.id))
+      .returning();
+
+    const isReset = ceoImageUrl === '';
+    await recordAuditLog({
+      actorUid,
+      actorEmail,
+      action: isReset ? 'CEO_PICTURE_RESET' : 'CEO_PICTURE_UPDATED',
+      target: prev.businessName,
+      details: isReset
+        ? 'Admin removed custom CEO picture and restored default portrait'
+        : 'Admin updated CEO portrait displayed on the Cashier front',
+    });
+
+    return updated[0];
+  } catch (error) {
+    console.error('Failed to update CEO picture:', error);
+    throw new Error('Failed to save CEO picture.', { cause: error });
   }
 }
 
@@ -558,13 +618,40 @@ export async function removeAuthorizedEmail(
   }
 }
 
-export async function listAuditLogs(limit = 30) {
+export type AuditLogQueryScope = 'all' | 'admin' | 'settings' | 'passcode';
+
+const SETTINGS_AUDIT_ACTIONS = [
+  'BUSINESS_SETTINGS_UPDATED',
+  'CEO_PICTURE_UPDATED',
+  'CEO_PICTURE_RESET',
+];
+const PASSCODE_AUDIT_ACTIONS = [
+  'DASHBOARD_LOCK_CONFIGURED',
+  'DASHBOARD_LOCK_UPDATED',
+  'DASHBOARD_LOCK_RESET_BY_ADMIN',
+  'FINGERPRINT_REGISTERED',
+  'FINGERPRINT_REMOVED',
+];
+const ADMIN_AUDIT_ACTIONS = [...SETTINGS_AUDIT_ACTIONS, ...PASSCODE_AUDIT_ACTIONS];
+
+export async function listAuditLogs(limit = 50, scope: AuditLogQueryScope = 'all') {
   try {
-    return await db
-      .select()
-      .from(auditLogs)
-      .orderBy(desc(auditLogs.createdAt))
-      .limit(limit);
+    const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    const actionFilter =
+      scope === 'settings'
+        ? SETTINGS_AUDIT_ACTIONS
+        : scope === 'passcode'
+          ? PASSCODE_AUDIT_ACTIONS
+          : scope === 'admin'
+            ? ADMIN_AUDIT_ACTIONS
+            : null;
+
+    const baseQuery = db.select().from(auditLogs);
+    const filteredQuery = actionFilter
+      ? baseQuery.where(inArray(auditLogs.action, actionFilter))
+      : baseQuery;
+
+    return await filteredQuery.orderBy(desc(auditLogs.createdAt), desc(auditLogs.id)).limit(safeLimit);
   } catch (error) {
     console.error('Failed to fetch audit logs:', error);
     throw new Error('Failed to load security audit logs.', { cause: error });
@@ -669,6 +756,39 @@ export async function createPlanningItem(
   }
 }
 
+export async function deletePlanningItem(
+  actorUid: string,
+  actorEmail: string,
+  itemId: number
+) {
+  try {
+    const existing = await db
+      .select()
+      .from(planningItems)
+      .where(eq(planningItems.id, itemId))
+      .limit(1);
+
+    if (existing.length === 0) {
+      throw new Error('Feature milestone not found.');
+    }
+
+    await db.delete(planningItems).where(eq(planningItems.id, itemId));
+
+    await recordAuditLog({
+      actorUid,
+      actorEmail,
+      action: 'PLANNING_ITEM_DELETED',
+      target: existing[0].title,
+      details: `Deleted feature milestone: ${existing[0].title}`,
+    });
+
+    return { deleted: true, id: itemId, title: existing[0].title };
+  } catch (error: any) {
+    console.error('Failed to delete planning item:', error);
+    throw new Error(error?.message || 'Failed to delete feature milestone.', { cause: error });
+  }
+}
+
 const MANAGEMENT_LOCK_KEY = 'management_lock';
 
 export async function getDashboardLockRecord() {
@@ -689,7 +809,8 @@ export async function saveDashboardLockHash(
   actorUid: string,
   actorEmail: string,
   passwordHash: string,
-  isInitialSetup: boolean
+  isInitialSetup: boolean,
+  options?: { skipAuditLog?: boolean }
 ) {
   try {
     const now = new Date();
@@ -713,19 +834,151 @@ export async function saveDashboardLockHash(
       })
       .returning();
 
-    await recordAuditLog({
-      actorUid,
-      actorEmail,
-      action: isInitialSetup ? 'DASHBOARD_LOCK_CONFIGURED' : 'DASHBOARD_LOCK_UPDATED',
-      target: 'management_lock',
-      details: isInitialSetup
-        ? 'Configured password protection for all non-cashier dashboards'
-        : 'Updated management dashboard lock password',
-    });
+    if (!options?.skipAuditLog) {
+      await recordAuditLog({
+        actorUid,
+        actorEmail,
+        action: isInitialSetup ? 'DASHBOARD_LOCK_CONFIGURED' : 'DASHBOARD_LOCK_UPDATED',
+        target: 'management_lock',
+        details: isInitialSetup
+          ? 'Admin configured initial management dashboard passcode'
+          : 'Admin changed management dashboard passcode',
+      });
+    }
 
     return rows[0];
   } catch (error) {
     console.error('Failed to save dashboard lock password:', error);
     throw new Error('Failed to save dashboard lock password.', { cause: error });
+  }
+}
+
+export async function listUserWebauthnCredentials(userUid: string) {
+  try {
+    return await db
+      .select({
+        id: webauthnCredentials.id,
+        credentialId: webauthnCredentials.credentialId,
+        transports: webauthnCredentials.transports,
+        deviceName: webauthnCredentials.deviceName,
+        createdAt: webauthnCredentials.createdAt,
+        lastUsedAt: webauthnCredentials.lastUsedAt,
+      })
+      .from(webauthnCredentials)
+      .where(eq(webauthnCredentials.userUid, userUid))
+      .orderBy(desc(webauthnCredentials.createdAt));
+  } catch (error) {
+    console.error('Failed to list fingerprint credentials:', error);
+    throw new Error('Failed to load registered fingerprints.', { cause: error });
+  }
+}
+
+export async function getWebauthnCredentialById(userUid: string, credentialId: string) {
+  try {
+    const rows = await db
+      .select()
+      .from(webauthnCredentials)
+      .where(
+        and(
+          eq(webauthnCredentials.userUid, userUid),
+          eq(webauthnCredentials.credentialId, credentialId)
+        )
+      )
+      .limit(1);
+    return rows[0] || null;
+  } catch (error) {
+    console.error('Failed to fetch fingerprint credential:', error);
+    throw new Error('Failed to verify registered fingerprint.', { cause: error });
+  }
+}
+
+export async function saveWebauthnCredential(params: {
+  userUid: string;
+  userEmail: string;
+  credentialId: string;
+  publicKey: string;
+  counter: number;
+  transports: string[];
+  deviceName: string;
+}) {
+  try {
+    const rows = await db
+      .insert(webauthnCredentials)
+      .values({
+        userUid: params.userUid,
+        userEmail: params.userEmail,
+        credentialId: params.credentialId,
+        publicKey: params.publicKey,
+        counter: params.counter,
+        transports: JSON.stringify(params.transports || []),
+        deviceName: params.deviceName.slice(0, 80) || 'Device Fingerprint',
+      })
+      .returning({
+        id: webauthnCredentials.id,
+        credentialId: webauthnCredentials.credentialId,
+        deviceName: webauthnCredentials.deviceName,
+        createdAt: webauthnCredentials.createdAt,
+        lastUsedAt: webauthnCredentials.lastUsedAt,
+      });
+
+    await recordAuditLog({
+      actorUid: params.userUid,
+      actorEmail: params.userEmail,
+      action: 'FINGERPRINT_REGISTERED',
+      target: 'management_lock',
+      details: `Registered biometric fingerprint passkey (${params.deviceName.slice(0, 80)})`,
+    });
+
+    return rows[0];
+  } catch (error) {
+    console.error('Failed to save fingerprint credential:', error);
+    throw new Error('Failed to save fingerprint passkey.', { cause: error });
+  }
+}
+
+export async function updateWebauthnCredentialCounter(id: number, newCounter: number) {
+  try {
+    await db
+      .update(webauthnCredentials)
+      .set({
+        counter: newCounter,
+        lastUsedAt: new Date(),
+      })
+      .where(eq(webauthnCredentials.id, id));
+  } catch (error) {
+    console.error('Failed to update fingerprint usage counter:', error);
+  }
+}
+
+export async function deleteUserWebauthnCredential(
+  userUid: string,
+  userEmail: string,
+  id: number
+) {
+  try {
+    const deleted = await db
+      .delete(webauthnCredentials)
+      .where(and(eq(webauthnCredentials.id, id), eq(webauthnCredentials.userUid, userUid)))
+      .returning({
+        id: webauthnCredentials.id,
+        deviceName: webauthnCredentials.deviceName,
+      });
+
+    if (deleted.length === 0) {
+      throw new Error('Registered fingerprint not found.');
+    }
+
+    await recordAuditLog({
+      actorUid: userUid,
+      actorEmail: userEmail,
+      action: 'FINGERPRINT_REMOVED',
+      target: 'management_lock',
+      details: `Removed biometric fingerprint passkey (${deleted[0].deviceName})`,
+    });
+
+    return { deleted: true, id: deleted[0].id };
+  } catch (error: any) {
+    console.error('Failed to delete fingerprint credential:', error);
+    throw new Error(error?.message || 'Failed to remove fingerprint.', { cause: error });
   }
 }

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { ArrowRight, Check, Plus } from 'lucide-react';
+import { ArrowRight, Check, Plus, Trash2 } from 'lucide-react';
 import type { DashboardPayload, DepartmentId, PlanningItem } from '../types.ts';
 import {
   addPlanningTrackerItem,
+  deletePlanningTrackerItem,
   formatZmw,
   togglePlanningTrackerItem,
 } from '../lib/api.ts';
@@ -27,6 +28,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const [filter, setFilter] = useState<TrackerFilter>('all');
   const [togglingId, setTogglingId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [trackerError, setTrackerError] = useState<string | null>(null);
 
   const [showAddForm, setShowAddForm] = useState(false);
@@ -100,6 +103,21 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       setTrackerError(err?.message || 'Unable to add milestone.');
     } finally {
       setAdding(false);
+    }
+  };
+
+  const handleDeleteFeature = async (item: PlanningItem) => {
+    if (!isOwner || !isOnline || deletingId === item.id) return;
+    setDeletingId(item.id);
+    setTrackerError(null);
+    try {
+      await deletePlanningTrackerItem(item.id);
+      setConfirmDeleteId(null);
+      onPlanningUpdated(planningItems.filter((p) => p.id !== item.id));
+    } catch (err: any) {
+      setTrackerError(err?.message || 'Unable to delete feature milestone.');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -367,7 +385,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                       <span
                         className={`text-xs font-mono-tabular whitespace-nowrap ${
                           item.isCompleted ? 'text-emerald-400' : 'text-zinc-500'
@@ -375,6 +393,40 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       >
                         {item.isCompleted ? 'Done' : 'Pending'}
                       </span>
+
+                      {isOwner && isOnline && (
+                        confirmDeleteId === item.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={deletingId === item.id}
+                              onClick={() => handleDeleteFeature(item)}
+                              className="border border-red-500/60 bg-red-950/50 px-2.5 py-1 text-xs font-medium text-red-200 hover:bg-red-900/60 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                            >
+                              {deletingId === item.id ? 'Deleting...' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="border border-zinc-700 px-2 py-1 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(item.id)}
+                            aria-label={`Delete feature ${item.title}`}
+                            title="Delete feature"
+                            className="inline-flex items-center gap-1 border border-zinc-800 bg-[#09090B] px-2.5 py-1.5 text-xs text-zinc-400 hover:border-red-500/60 hover:text-red-300 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Delete</span>
+                          </button>
+                        )
+                      )}
+
                       <button
                         type="button"
                         onClick={() => onNavigate(targetDept)}

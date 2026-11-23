@@ -34,6 +34,7 @@ export const businessSettings = pgTable('business_settings', {
   phone: text('phone').notNull().default('+260 97 000 0000'),
   email: text('email').notNull().default('innocentlombe727@gmail.com'),
   receiptFooter: text('receipt_footer').notNull().default('Thank you for choosing InnoWear.'),
+  ceoImageUrl: text('ceo_image_url').notNull().default(''),
   updatedByUid: text('updated_by_uid'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -90,6 +91,7 @@ export const products = pgTable('products', {
   costPriceZmw: doublePrecision('cost_price_zmw').notNull().default(0),
   sellingPriceZmw: doublePrecision('selling_price_zmw').notNull(),
   description: text('description').notNull().default(''),
+  imageUrl: text('image_url').notNull().default(''),
   isActive: boolean('is_active').notNull().default(true),
   createdByUid: text('created_by_uid').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -170,6 +172,67 @@ export const dashboardSecurity = pgTable('dashboard_security', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const webauthnCredentials = pgTable('webauthn_credentials', {
+  id: serial('id').primaryKey(),
+  userUid: text('user_uid').notNull(),
+  userEmail: text('user_email').notNull(),
+  credentialId: text('credential_id').notNull().unique(),
+  publicKey: text('public_key').notNull(),
+  counter: integer('counter').notNull().default(0),
+  transports: text('transports').notNull().default('[]'),
+  deviceName: text('device_name').notNull().default('Device Fingerprint'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  lastUsedAt: timestamp('last_used_at'),
+});
+
+export const pushVapidConfig = pgTable('push_vapid_config', {
+  id: serial('id').primaryKey(),
+  configKey: text('config_key').notNull().unique(),
+  publicKey: text('public_key').notNull(),
+  privateKey: text('private_key').notNull(),
+  subject: text('subject').notNull().default('mailto:innocentlombe727@gmail.com'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  id: serial('id').primaryKey(),
+  userUid: text('user_uid').notNull(),
+  userEmail: text('user_email').notNull(),
+  userRole: text('user_role').notNull(),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  deviceLabel: text('device_label').notNull().default('Browser Device'),
+  notifySales: boolean('notify_sales').notNull().default(true),
+  notifyLowStock: boolean('notify_low_stock').notNull().default(true),
+  notifySecurity: boolean('notify_security').notNull().default(true),
+  notifyCustom: boolean('notify_custom').notNull().default(true),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const notificationsFeed = pgTable('notifications_feed', {
+  id: serial('id').primaryKey(),
+  category: text('category').notNull(), // 'sale' | 'low_stock' | 'security' | 'announcement'
+  severity: text('severity').notNull().default('info'), // 'info' | 'success' | 'warning' | 'critical'
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  targetDepartment: text('target_department').notNull().default('notifications'),
+  targetAudience: text('target_audience').notNull().default('management'), // 'all' | 'management' | 'owner'
+  actorUid: text('actor_uid').notNull(),
+  actorEmail: text('actor_email').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const notificationReads = pgTable('notification_reads', {
+  id: serial('id').primaryKey(),
+  notificationId: integer('notification_id')
+    .references(() => notificationsFeed.id, { onDelete: 'cascade' })
+    .notNull(),
+  userUid: text('user_uid').notNull(),
+  readAt: timestamp('read_at').defaultNow().notNull(),
+});
+
 export type Profile = typeof profiles.$inferSelect;
 export type BusinessSettings = typeof businessSettings.$inferSelect;
 export type AuthorizedEmail = typeof authorizedEmails.$inferSelect;
@@ -182,4 +245,9 @@ export type SalesOrder = typeof salesOrders.$inferSelect;
 export type SaleItem = typeof saleItems.$inferSelect;
 export type StockMovement = typeof stockMovements.$inferSelect;
 export type DashboardSecurity = typeof dashboardSecurity.$inferSelect;
+export type WebauthnCredential = typeof webauthnCredentials.$inferSelect;
+export type PushVapidConfig = typeof pushVapidConfig.$inferSelect;
+export type PushSubscriptionRecord = typeof pushSubscriptions.$inferSelect;
+export type NotificationItem = typeof notificationsFeed.$inferSelect;
+export type NotificationRead = typeof notificationReads.$inferSelect;
 
