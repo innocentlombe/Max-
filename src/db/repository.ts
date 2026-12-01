@@ -12,6 +12,13 @@ import {
   webauthnCredentials,
   type Profile,
 } from './schema.ts';
+import {
+  DEFAULT_OPERATING_CLOSE_TIME,
+  DEFAULT_OPERATING_LOCK_ENABLED,
+  DEFAULT_OPERATING_OPEN_TIME,
+  DEFAULT_OPERATING_TIMEZONE,
+  evaluateOperatingSchedule,
+} from '../lib/operating-hours.ts';
 
 const DEFAULT_ROADMAP_STAGES = [
   {
@@ -80,8 +87,21 @@ const DEFAULT_ROADMAP_STAGES = [
   },
 ];
 
-function getInitialCeoEmail(): string {
-  return (process.env.CEO_EMAIL || 'innocentlombe727@gmail.com').trim().toLowerCase();
+export const DESIGNATED_ADMIN_EMAIL = 'innowearfashioncollection.zy@gmail.com';
+
+export function getInitialCeoEmail(): string {
+  return DESIGNATED_ADMIN_EMAIL;
+}
+
+export function isOwnerProfile(
+  profile?: Pick<Profile, 'role' | 'status' | 'email'> | null
+): boolean {
+  if (!profile) return false;
+  return (
+    profile.role === 'owner' &&
+    profile.status === 'active' &&
+    (profile.email || '').trim().toLowerCase() === getInitialCeoEmail()
+  );
 }
 
 export async function recordAuditLog(params: {
@@ -106,6 +126,7 @@ export async function recordAuditLog(params: {
 
 export async function ensureFoundationSeeded() {
   try {
+    const ceoEmail = getInitialCeoEmail();
     const existingSettings = await db.select().from(businessSettings).limit(1);
     if (existingSettings.length === 0) {
       await db.insert(businessSettings).values({
@@ -118,10 +139,47 @@ export async function ensureFoundationSeeded() {
         fiscalYearStart: 'January',
         headquarters: 'Lusaka, Zambia',
         phone: '+260 97 000 0000',
-        email: getInitialCeoEmail(),
+        email: ceoEmail,
         receiptFooter: 'Thank you for choosing InnoWear.',
+        operatingLockEnabled: DEFAULT_OPERATING_LOCK_ENABLED,
+        operatingOpenTime: DEFAULT_OPERATING_OPEN_TIME,
+        operatingCloseTime: DEFAULT_OPERATING_CLOSE_TIME,
+        operatingTimezone: DEFAULT_OPERATING_TIMEZONE,
       });
+    } else if (existingSettings[0].email.trim().toLowerCase() === 'innocentlombe727@gmail.com') {
+      await db
+        .update(businessSettings)
+        .set({ email: ceoEmail, updatedAt: new Date() })
+        .where(eq(businessSettings.id, existingSettings[0].id));
     }
+
+    // Ensure ONLY the designated Admin email holds owner role in PostgreSQL
+    const currentProfiles = await db.select().from(profiles);
+    for (const p of currentProfiles) {
+      const pEmail = p.email.trim().toLowerCase();
+      if (pEmail === ceoEmail && (p.role !== 'owner' || p.status !== 'active')) {
+        await db
+          .update(profiles)
+          .set({
+            role: 'owner',
+            status: 'active',
+            departmentAccess: '["all"]',
+            updatedAt: new Date(),
+          })
+          .where(eq(profiles.id, p.id));
+      } else if (pEmail !== ceoEmail && p.role === 'owner') {
+        await db
+          .update(profiles)
+          .set({
+            role: 'viewer',
+            status: 'pending',
+            departmentAccess: '["overview"]',
+            updatedAt: new Date(),
+          })
+          .where(eq(profiles.id, p.id));
+      }
+    }
+    await db.delete(authorizedEmails).where(eq(authorizedEmails.email, ceoEmail));
 
     const existingStages = await db.select().from(roadmapStages).limit(1);
     if (existingStages.length === 0) {
@@ -227,9 +285,21 @@ export async function getOrSyncProfile(decodedToken: DecodedIdToken): Promise<Pr
         !existing.lastLoginAt ||
         now.getTime() - new Date(existing.lastLoginAt).getTime() > 15 * 60 * 1000;
 
-      // Ensure designated CEO remains active owner if not already
-      const nextRole = isDesignatedCeo ? 'owner' : existing.role;
-      const nextStatus = isDesignatedCeo ? 'active' : existing.status;
+      // Only the designated CEO email may ever hold owner role
+      let nextRole = isDesignatedCeo ? 'owner' : existing.role;
+      let nextStatus = isDesignatedCeo ? 'active' : existing.status;
+
+      if (!isDesignatedCeo && existing.role === 'owner') {
+        nextRole = 'viewer';
+        nextStatus = 'pending';
+        await recordAuditLog({
+          actorUid: decodedToken.uid,
+          actorEmail: email,
+          action: 'UNAUTHORIZED_OWNER_REVOKED',
+          target: email,
+          details: 'Revoked unauthorized owner role from non-CEO profile during session verification',
+        });
+      }
 
       const updated = await db
         .update(profiles)
@@ -256,6 +326,51 @@ export async function getOrSyncProfile(decodedToken: DecodedIdToken): Promise<Pr
       return updated[0];
     }
 
+    // Protect the designated Admin account from being signed into or taken over via a mismatched UID
+    if (isDesignatedCeo) {
+      const existingOwnerByEmail = await db
+        .select()
+        .from(profiles)
+        .where(eq(profiles.email, ceoEmail))
+        .limit(1);
+
+      if (
+        existingOwnerByEmail.length > 0 &&
+        existingOwnerByEmail[0].uid === 'admin-primary' &&
+        decodedToken.email_verified === true
+      ) {
+        const migrated = await db
+          .update(profiles)
+          .set({
+            uid: decodedToken.uid,
+            role: 'owner',
+            status: 'active',
+            departmentAccess: '["all"]',
+            lastLoginAt: now,
+            updatedAt: now,
+          })
+          .where(eq(profiles.id, existingOwnerByEmail[0].id))
+          .returning();
+        return migrated[0];
+      }
+
+      if (
+        existingOwnerByEmail.length > 0 &&
+        existingOwnerByEmail[0].uid !== decodedToken.uid
+      ) {
+        await recordAuditLog({
+          actorUid: decodedToken.uid,
+          actorEmail: email,
+          action: 'ADMIN_SIGNIN_BLOCKED',
+          target: ceoEmail,
+          details: 'Blocked attempt to access the Admin account from a mismatched user identity',
+        });
+        throw new Error(
+          'Admin account is permanently bound to its primary Owner identity and cannot be signed into from another credential.'
+        );
+      }
+    }
+
     // Check if email was pre-authorized by the CEO/Owner
     const invited = await db
       .select()
@@ -263,7 +378,7 @@ export async function getOrSyncProfile(decodedToken: DecodedIdToken): Promise<Pr
       .where(eq(authorizedEmails.email, email))
       .limit(1);
 
-    let role: string = 'viewer';
+    let role: string = 'auditor';
     let status: string = 'pending';
     let displayName = decodedToken.name || email.split('@')[0];
     let departmentAccess = '["overview"]';
@@ -274,18 +389,35 @@ export async function getOrSyncProfile(decodedToken: DecodedIdToken): Promise<Pr
       displayName = decodedToken.name || 'InnoWear CEO';
       departmentAccess = '["all"]';
     } else if (invited.length > 0) {
-      const safeRole = ['manager', 'cashier', 'viewer'].includes(invited[0].assignedRole)
+      const safeRole = [
+        'manager',
+        'accountant',
+        'cashier',
+        'stock_controller',
+        'customer_support',
+        'auditor',
+        'viewer',
+        'customer',
+      ].includes(invited[0].assignedRole)
         ? invited[0].assignedRole
-        : 'viewer';
+        : 'auditor';
       role = safeRole;
       status = 'active';
       displayName = invited[0].displayName || displayName;
       departmentAccess =
         safeRole === 'manager'
-          ? '["overview","inventory","pos","crm","reports"]'
-          : safeRole === 'cashier'
-            ? '["overview","pos","crm"]'
-            : '["overview"]';
+          ? '["overview","inventory","pos","crm","orders","reports","notifications"]'
+          : safeRole === 'accountant'
+            ? '["overview","accounting","payments","suppliers","reports"]'
+            : safeRole === 'stock_controller'
+              ? '["overview","inventory","suppliers","orders","returns","notifications"]'
+              : safeRole === 'cashier'
+                ? '["pos","orders","crm","returns"]'
+                : safeRole === 'customer_support'
+                  ? '["overview","feedback","notifications","crm","orders","loyalty","returns"]'
+                  : safeRole === 'customer'
+                    ? '["store"]'
+                    : '["overview","reports","audit-log","security"]';
     }
 
     const inserted = await db
@@ -318,8 +450,12 @@ export async function getOrSyncProfile(decodedToken: DecodedIdToken): Promise<Pr
     });
 
     return inserted[0];
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error syncing user profile:', error);
+    const msg = String(error?.message || '');
+    if (msg.includes('Admin account')) {
+      throw error;
+    }
     throw new Error('Failed to verify user profile in database.', { cause: error });
   }
 }
@@ -328,11 +464,23 @@ export async function getBusinessSettings() {
   try {
     await ensureFoundationSeeded();
     const rows = await db.select().from(businessSettings).limit(1);
-    return rows[0];
+    const row = rows[0];
+    return {
+      ...row,
+      operatingLockEnabled: DEFAULT_OPERATING_LOCK_ENABLED,
+      operatingOpenTime: DEFAULT_OPERATING_OPEN_TIME,
+      operatingCloseTime: DEFAULT_OPERATING_CLOSE_TIME,
+      operatingTimezone: DEFAULT_OPERATING_TIMEZONE,
+    };
   } catch (error) {
     console.error('Failed to read business settings:', error);
     throw new Error('Failed to load business settings.', { cause: error });
   }
+}
+
+export async function getOperatingScheduleStatus() {
+  const settings = await getBusinessSettings();
+  return evaluateOperatingSchedule(settings);
 }
 
 export interface UpdateBusinessSettingsInput {
@@ -359,6 +507,12 @@ export async function updateBusinessSettings(
     const current = await db.select().from(businessSettings).limit(1);
     const prev = current[0];
     const targetId = prev.id;
+
+    // Operating hours schedule is permanently locked and cannot be rescheduled
+    const nextLockEnabled = DEFAULT_OPERATING_LOCK_ENABLED;
+    const nextOpenTime = DEFAULT_OPERATING_OPEN_TIME;
+    const nextCloseTime = DEFAULT_OPERATING_CLOSE_TIME;
+    const nextTimezone = DEFAULT_OPERATING_TIMEZONE;
 
     const changes: string[] = [];
     const trackChange = (label: string, beforeVal: string, afterVal: string) => {
@@ -392,6 +546,10 @@ export async function updateBusinessSettings(
         phone: input.phone,
         email: input.email,
         receiptFooter: input.receiptFooter,
+        operatingLockEnabled: nextLockEnabled,
+        operatingOpenTime: nextOpenTime,
+        operatingCloseTime: nextCloseTime,
+        operatingTimezone: nextTimezone,
         updatedByUid: actorUid,
         updatedAt: new Date(),
       })
@@ -480,13 +638,34 @@ export async function listTeamAccess() {
   }
 }
 
+export async function listAllProfilesForOwner(): Promise<Profile[]> {
+  return await db.select().from(profiles).orderBy(asc(profiles.createdAt));
+}
+
 export async function authorizeStaffEmail(
   actorUid: string,
   actorEmail: string,
-  input: { email: string; displayName: string; assignedRole: 'manager' | 'cashier' | 'viewer'; notes: string }
+  input: {
+    email: string;
+    displayName: string;
+    assignedRole:
+      | 'manager'
+      | 'accountant'
+      | 'cashier'
+      | 'stock_controller'
+      | 'customer_support'
+      | 'auditor'
+      | 'viewer'
+      | 'customer';
+    notes: string;
+  }
 ) {
   try {
     const normalizedEmail = input.email.trim().toLowerCase();
+    if (normalizedEmail === getInitialCeoEmail()) {
+      throw new Error('The primary Admin account cannot be modified or reassigned via staff authorization.');
+    }
+
     const inserted = await db
       .insert(authorizedEmails)
       .values({
@@ -506,7 +685,7 @@ export async function authorizeStaffEmail(
       })
       .returning();
 
-    // If that user already signed in previously as pending/viewer, activate and apply role (unless they are already owner)
+    // If that user already signed in previously as pending/viewer/auditor, activate and apply role (unless owner or locked)
     const existingProfile = await db
       .select()
       .from(profiles)
@@ -519,7 +698,7 @@ export async function authorizeStaffEmail(
         .set({
           role: input.assignedRole,
           displayName: input.displayName.trim(),
-          status: 'active',
+          status: existingProfile[0].status === 'locked' ? 'locked' : 'active',
           updatedAt: new Date(),
         })
         .where(eq(profiles.id, existingProfile[0].id));
@@ -534,8 +713,11 @@ export async function authorizeStaffEmail(
     });
 
     return inserted[0];
-  } catch (error) {
+  } catch (error: any) {
     console.error('Failed to authorize staff email:', error);
+    if (String(error?.message || '').includes('primary Admin account')) {
+      throw error;
+    }
     throw new Error('Failed to save staff authorization.', { cause: error });
   }
 }
@@ -544,7 +726,18 @@ export async function updateProfileAccess(
   actorUid: string,
   actorEmail: string,
   targetProfileId: number,
-  input: { role: 'manager' | 'cashier' | 'viewer'; status: 'active' | 'suspended' }
+  input: {
+    role:
+      | 'manager'
+      | 'accountant'
+      | 'cashier'
+      | 'stock_controller'
+      | 'customer_support'
+      | 'auditor'
+      | 'viewer'
+      | 'customer';
+    status: 'active' | 'locked' | 'suspended';
+  }
 ) {
   try {
     const existing = await db
@@ -560,12 +753,24 @@ export async function updateProfileAccess(
       throw new Error('Owner role cannot be modified from the application console.');
     }
 
+    const now = new Date();
+    const isActivating = input.status === 'active';
+    const isLocking = input.status === 'locked';
+
     const updated = await db
       .update(profiles)
       .set({
         role: input.role,
         status: input.status,
-        updatedAt: new Date(),
+        failedAttemptsCount: isActivating ? 0 : existing[0].failedAttemptsCount,
+        lockedReason: isActivating
+          ? ''
+          : isLocking && !existing[0].lockedReason
+            ? 'Locked by CEO via Employee Access Management.'
+            : existing[0].lockedReason,
+        lockedAt: isActivating ? null : isLocking ? existing[0].lockedAt || now : existing[0].lockedAt,
+        lockedUntil: isActivating ? null : existing[0].lockedUntil,
+        updatedAt: now,
       })
       .where(eq(profiles.id, targetProfileId))
       .returning();
@@ -790,6 +995,83 @@ export async function deletePlanningItem(
 }
 
 const MANAGEMENT_LOCK_KEY = 'management_lock';
+
+export async function ensureAndGetAdminProfile(touchLogin = false): Promise<Profile> {
+  await ensureFoundationSeeded();
+  const ceoEmail = getInitialCeoEmail();
+  const now = new Date();
+  const existing = await db
+    .select()
+    .from(profiles)
+    .where(eq(profiles.email, ceoEmail))
+    .limit(1);
+
+  if (existing.length > 0) {
+    const row = existing[0];
+    if (touchLogin || row.role !== 'owner' || row.status !== 'active') {
+      const updated = await db
+        .update(profiles)
+        .set({
+          role: 'owner',
+          status: 'active',
+          departmentAccess: '["all"]',
+          lastLoginAt: touchLogin ? now : row.lastLoginAt,
+          updatedAt: now,
+        })
+        .where(eq(profiles.id, row.id))
+        .returning();
+      return updated[0];
+    }
+    return row;
+  }
+
+  const inserted = await db
+    .insert(profiles)
+    .values({
+      uid: 'admin-primary',
+      email: ceoEmail,
+      displayName: 'InnoWear Admin',
+      role: 'owner',
+      departmentAccess: '["all"]',
+      status: 'active',
+      lastLoginAt: now,
+    })
+    .returning();
+  return inserted[0];
+}
+
+export async function claimInitialAdminPassword(
+  actorUid: string,
+  actorEmail: string,
+  passwordHash: string
+): Promise<{ claimed: boolean }> {
+  const now = new Date();
+  const inserted = await db
+    .insert(dashboardSecurity)
+    .values({
+      lockKey: MANAGEMENT_LOCK_KEY,
+      passwordHash,
+      updatedByUid: actorUid,
+      updatedByEmail: actorEmail,
+      updatedAt: now,
+    })
+    .onConflictDoNothing({ target: dashboardSecurity.lockKey })
+    .returning();
+
+  if (inserted.length === 0) {
+    return { claimed: false };
+  }
+
+  await recordAuditLog({
+    actorUid,
+    actorEmail,
+    action: 'ADMIN_PASSWORD_CLAIMED',
+    target: actorEmail,
+    details: 'Admin claimed and hashed initial access password',
+  });
+
+  return { claimed: true };
+}
 
 export async function getDashboardLockRecord() {
   try {

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Check, Copy, Globe, KeyRound, Lock, Trash2 } from 'lucide-react';
-import type { BusinessSettings } from '../types.ts';
+import { Camera, Check, CheckCircle2, Clock, Copy, ExternalLink, Globe, KeyRound, Lock, Palette, Trash2 } from 'lucide-react';
+import type { BusinessSettings, Profile } from '../types.ts';
 import {
   changeDashboardLock,
   deleteCeoPicture,
@@ -11,16 +11,23 @@ import {
   updateCeoPicture,
 } from '../lib/api.ts';
 import { compressImageFile, DEFAULT_CEO_IMAGE_PATH } from '../lib/image.ts';
+import {
+  evaluateOperatingSchedule,
+  FIXED_OPERATING_SCHEDULE,
+} from '../lib/operating-hours.ts';
 import { FingerprintPanel } from './FingerprintPanel.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
+import { ThemeToggle } from './ThemeToggle.tsx';
 
 interface BusinessSettingsViewProps {
   settings: BusinessSettings;
+  profile?: Profile;
   isOwner: boolean;
   isOnline: boolean;
   onUpdated: (next: BusinessSettings) => void;
   onManageStaff?: () => void;
   onViewAuditLog?: () => void;
+  onOpenSystemUpdates?: () => void;
   onFingerprintChanged?: () => void;
 }
 
@@ -41,11 +48,13 @@ const FISCAL_MONTHS = [
 
 export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
   settings,
+  profile,
   isOwner,
   isOnline,
   onUpdated,
   onManageStaff,
   onViewAuditLog,
+  onOpenSystemUpdates,
   onFingerprintChanged,
 }) => {
   const [form, setForm] = useState({
@@ -75,18 +84,27 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
   const [lockSuccess, setLockSuccess] = useState<string | null>(null);
   const [resetWithoutCurrent, setResetWithoutCurrent] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedStoreUrl, setCopiedStoreUrl] = useState(false);
+  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
   const [ceoPhotoBusy, setCeoPhotoBusy] = useState(false);
   const [ceoImgError, setCeoImgError] = useState(false);
 
   const appOrigin =
     typeof window !== 'undefined' ? window.location.origin : '';
+  const storefrontOriginUrl = appOrigin ? `${appOrigin}/store` : '/store';
+  const webhookOriginUrl = appOrigin
+    ? `${appOrigin}/api/storefront/payments/webhook`
+    : '/api/storefront/payments/webhook';
 
-  const handleCopyUrl = async () => {
-    if (!appOrigin || !navigator.clipboard) return;
+  const handleCopyText = async (
+    value: string,
+    onCopied: React.Dispatch<React.SetStateAction<boolean>>
+  ) => {
+    if (!value || !navigator.clipboard) return;
     try {
-      await navigator.clipboard.writeText(appOrigin);
-      setCopiedUrl(true);
-      setTimeout(() => setCopiedUrl(false), 2500);
+      await navigator.clipboard.writeText(value);
+      onCopied(true);
+      setTimeout(() => onCopied(false), 2500);
     } catch {
       // Clipboard blocked in restricted context
     }
@@ -107,6 +125,8 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
       receiptFooter: settings.receiptFooter,
     });
   }, [settings]);
+
+  const liveSchedulePreview = evaluateOperatingSchedule();
 
   const canEdit = isOwner && isOnline;
 
@@ -166,6 +186,31 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
           Business configuration saved to cloud database.
         </div>
       )}
+
+      {/* User Profile & Appearance Settings */}
+      <section className="border border-zinc-800 bg-[#111114] p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center border border-[#D4AF37]/40 bg-[#09090B]">
+              <Palette className="h-4 w-4 text-[#D4AF37]" />
+            </div>
+            <div>
+              <h2 className="font-display text-base font-semibold text-zinc-100">
+                User Profile & Appearance
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                {profile
+                  ? `${profile.displayName} (${profile.email}) · `
+                  : ''}
+                Switch between light and dark themes. Saved automatically on this device.
+              </p>
+            </div>
+          </div>
+          <div className="w-full sm:w-48 shrink-0">
+            <ThemeToggle variant="segmented" />
+          </div>
+        </div>
+      </section>
 
       <form onSubmit={handleSubmit} className="space-y-8">
         {/* Identity Section */}
@@ -407,7 +452,7 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
               <label className="block text-xs font-medium text-zinc-300 mb-2">
-                Official Phone
+                Official Phone / WhatsApp Orders
               </label>
               <input
                 type="text"
@@ -447,6 +492,72 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
           </div>
         </section>
 
+        {/* Operating Hours & After-Hours System Lock (Permanently Fixed) */}
+        <section className="border border-zinc-800 bg-[#111114] p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-[#D4AF37]" />
+              <h2 className="font-display text-base font-semibold text-zinc-100">
+                04. Operating Hours & Automatic System Lock
+              </h2>
+            </div>
+            <span
+              className={`px-2.5 py-0.5 text-[11px] font-medium border self-start sm:self-auto ${
+                liveSchedulePreview.isClosedNow
+                  ? 'border-[#D4AF37]/50 bg-[#D4AF37]/15 text-[#F3E5AB]'
+                  : 'border-emerald-500/40 bg-emerald-950/30 text-emerald-400'
+              }`}
+            >
+              {liveSchedulePreview.isClosedNow
+                ? `Locked Now (${liveSchedulePreview.currentLocalTime}) · Admin Only`
+                : `Open Now (${liveSchedulePreview.currentLocalTime})`}
+            </span>
+          </div>
+
+          <div className="border border-[#D4AF37]/30 bg-[#09090B] px-4 py-3 flex items-start gap-3 text-xs">
+            <Lock className="h-4 w-4 text-[#D4AF37] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-semibold text-[#F3E5AB]">
+                Permanent Schedule · Cannot Be Rescheduled
+              </p>
+              <p className="text-zinc-400 leading-relaxed">
+                InnoWear IEMS automatically locks at{' '}
+                <strong className="text-zinc-200">{FIXED_OPERATING_SCHEDULE.closeTime} hrs</strong>{' '}
+                and reopens at{' '}
+                <strong className="text-zinc-200">{FIXED_OPERATING_SCHEDULE.openTime} hrs</strong>{' '}
+                ({FIXED_OPERATING_SCHEDULE.timezone}). No user — including Admin, managers, or
+                staff — can pause, disable, or change these hours.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+            <div className="border border-zinc-800 bg-[#09090B] p-4">
+              <p className="text-zinc-500">Opening Time</p>
+              <p className="mt-1 font-mono-tabular text-base font-semibold text-emerald-400">
+                {FIXED_OPERATING_SCHEDULE.openTime} hrs
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-500">Fixed daily opening</p>
+            </div>
+
+            <div className="border border-zinc-800 bg-[#09090B] p-4">
+              <p className="text-zinc-500">Lock / Closing Time</p>
+              <p className="mt-1 font-mono-tabular text-base font-semibold text-[#F3E5AB]">
+                {FIXED_OPERATING_SCHEDULE.closeTime} hrs
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-500">Admin-only after hours</p>
+            </div>
+
+            <div className="border border-zinc-800 bg-[#09090B] p-4">
+              <p className="text-zinc-500">Store Timezone</p>
+              <p className="mt-1 font-mono-tabular text-base font-semibold text-zinc-100">
+                {FIXED_OPERATING_SCHEDULE.timezone}
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-500">CAT · UTC+2 (Locked)</p>
+            </div>
+          </div>
+        </section>
+
         {isOwner && (
           <div className="flex items-center justify-between gap-4">
             <p className="text-xs text-zinc-500">
@@ -471,7 +582,7 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
             <div className="flex items-center gap-2">
               <KeyRound className="h-4 w-4 text-[#D4AF37]" />
               <h2 className="font-display text-base font-semibold text-zinc-100">
-                04. Management Dashboard Lock Password
+                05. Management Dashboard Lock Password
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
@@ -632,56 +743,145 @@ export const BusinessSettingsView: React.FC<BusinessSettingsViewProps> = ({
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 text-[#D4AF37]" />
               <h2 className="font-display text-base font-semibold text-zinc-100">
-                05. Publish & Device Sharing
+                06. Publish & Device Sharing
               </h2>
             </div>
-            {onManageStaff && (
-              <button
-                type="button"
-                onClick={onManageStaff}
-                className="text-xs font-medium text-[#D4AF37] hover:underline self-start sm:self-auto cursor-pointer"
-              >
-                Authorize Staff Emails →
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-4 self-start sm:self-auto">
+              {onOpenSystemUpdates && (
+                <button
+                  type="button"
+                  onClick={onOpenSystemUpdates}
+                  className="text-xs font-medium text-[#F3E5AB] hover:underline cursor-pointer"
+                >
+                  System Updates →
+                </button>
+              )}
+              {onManageStaff && (
+                <button
+                  type="button"
+                  onClick={onManageStaff}
+                  className="text-xs font-medium text-[#D4AF37] hover:underline cursor-pointer"
+                >
+                  Authorize Staff Emails →
+                </button>
+              )}
+            </div>
           </div>
 
           <p className="text-xs text-zinc-400 leading-relaxed">
-            Share the published app link below with authorized cashiers and managers for desktop,
-            Android, or iPhone access.
+            Your system is ready to publish with full live database, POS, online storefront, push
+            notifications, and Admin security. Share the links below once published.
           </p>
 
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <input
-              type="text"
-              readOnly
-              value={appOrigin}
-              aria-label="Published application URL"
-              className="min-h-[42px] flex-1 border border-zinc-800 bg-[#09090B] px-3.5 py-2 font-mono-tabular text-xs text-zinc-200 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleCopyUrl}
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#E5C158] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copiedUrl ? 'Copied Link' : 'Copy App Link'}</span>
-            </button>
-            <PWAInstallButton variant="header" />
+          <div className="space-y-3">
+            <div>
+              <p className="text-[11px] font-medium text-zinc-400 mb-1.5">
+                Staff, Cashier POS & Admin App URL
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="text"
+                  readOnly
+                  value={appOrigin}
+                  aria-label="Published application URL"
+                  className="min-h-[42px] flex-1 border border-zinc-800 bg-[#09090B] px-3.5 py-2 font-mono-tabular text-xs text-zinc-200 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(appOrigin, setCopiedUrl)}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#E5C158] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {copiedUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedUrl ? 'Copied Link' : 'Copy App Link'}</span>
+                </button>
+                <PWAInstallButton variant="header" />
+              </div>
+            </div>
+
+            <div>
+              <p className="text-[11px] font-medium text-zinc-400 mb-1.5">
+                Public Customer Online Storefront Link
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="text"
+                  readOnly
+                  value={storefrontOriginUrl}
+                  aria-label="Public online store URL"
+                  className="min-h-[42px] flex-1 border border-zinc-800 bg-[#09090B] px-3.5 py-2 font-mono-tabular text-xs text-zinc-200 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(storefrontOriginUrl, setCopiedStoreUrl)}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 border border-zinc-700 bg-[#09090B] px-4 py-2 text-xs font-medium text-zinc-100 hover:border-[#D4AF37]/60 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {copiedStoreUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedStoreUrl ? 'Copied Store' : 'Copy Store Link'}</span>
+                </button>
+                <a
+                  href="/store"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 border border-emerald-500/40 bg-emerald-950/30 px-4 py-2 text-xs font-medium text-emerald-300 hover:border-emerald-400 transition-colors whitespace-nowrap"
+                >
+                  <span>Open Store</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
+
+            <div>
+              <p className="text-[11px] font-medium text-zinc-400 mb-1.5">
+                Live Payment Webhook Endpoint (Flutterwave / Stripe)
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="text"
+                  readOnly
+                  value={webhookOriginUrl}
+                  aria-label="Payment webhook URL"
+                  className="min-h-[42px] flex-1 border border-zinc-800 bg-[#09090B] px-3.5 py-2 font-mono-tabular text-xs text-zinc-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(webhookOriginUrl, setCopiedWebhookUrl)}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 border border-zinc-800 bg-[#09090B] px-4 py-2 text-xs font-medium text-zinc-300 hover:border-[#D4AF37]/60 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {copiedWebhookUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedWebhookUrl ? 'Copied Webhook' : 'Copy Webhook'}</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-zinc-800/80 pt-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 border-t border-zinc-800/80 pt-4 text-xs">
             <div className="border border-zinc-800/80 bg-[#09090B] p-3">
               <p className="text-zinc-500">Cashier Terminal (POS)</p>
-              <p className="mt-1 font-medium text-emerald-400">Open on Sign-In</p>
+              <p className="mt-1 inline-flex items-center gap-1.5 font-medium text-emerald-400">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>POS-Only Active</span>
+              </p>
             </div>
             <div className="border border-zinc-800/80 bg-[#09090B] p-3">
-              <p className="text-zinc-500">Management Lock</p>
-              <p className="mt-1 font-medium text-[#D4AF37]">Active (12 Modules)</p>
+              <p className="text-zinc-500">Operating Lock</p>
+              <p className="mt-1 inline-flex items-center gap-1.5 font-medium text-[#D4AF37]">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>20:00 – 06:00 Locked</span>
+              </p>
             </div>
             <div className="border border-zinc-800/80 bg-[#09090B] p-3">
-              <p className="text-zinc-500">Authentication</p>
-              <p className="mt-1 font-medium text-zinc-100">Google & Email Ready</p>
+              <p className="text-zinc-500">Online Payments</p>
+              <p className="mt-1 inline-flex items-center gap-1.5 font-medium text-emerald-400">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Admin Confirmed</span>
+              </p>
+            </div>
+            <div className="border border-zinc-800/80 bg-[#09090B] p-3">
+              <p className="text-zinc-500">Push & Cloud DB</p>
+              <p className="mt-1 inline-flex items-center gap-1.5 font-medium text-zinc-100">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Live & Ready</span>
+              </p>
             </div>
           </div>
         </section>

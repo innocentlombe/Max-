@@ -7,6 +7,7 @@ import {
   Minus,
   Package,
   Plus,
+  QrCode,
   Search,
   Trash2,
   X,
@@ -31,6 +32,7 @@ import {
 import { downloadCsv } from '../lib/csv.ts';
 import { FirestoreErrorBoundary } from './FirestoreErrorBoundary.tsx';
 import { ProductManagement } from './ProductManagement.tsx';
+import { InventoryBarcodeScannerModal } from './InventoryBarcodeScannerModal.tsx';
 
 interface InventoryViewProps {
   settings: BusinessSettings;
@@ -39,16 +41,36 @@ interface InventoryViewProps {
   onInventoryChanged: () => void;
 }
 
+const CATEGORY_LABELS: Record<ProductCategory, string> = {
+  mens_fashion: "Men's Fashion",
+  womens_fashion: "Women's Fashion",
+  shoes: 'Shoes',
+  bags: 'Handbags',
+  curtains_carpets: 'Curtains & Carpets',
+  clothes: 'Clothes (General)',
+};
+
 const SIZE_PRESETS: Record<ProductCategory, string[]> = {
   clothes: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
+  mens_fashion: ['S', 'M', 'L', 'XL', 'XXL', '3XL'],
+  womens_fashion: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
   shoes: ['38', '39', '40', '41', '42', '43', '44', '45'],
   bags: ['One Size', 'Small', 'Medium', 'Large'],
+  curtains_carpets: ['2m x 2.5m', '3m x 2.5m', '160 x 230 cm', '200 x 300 cm', 'Standard'],
 };
 
 const COLOUR_SUGGESTIONS = ['Black', 'Gold', 'White', 'Navy', 'Brown', 'Charcoal', 'Beige'];
 
 function generateSku(category: ProductCategory, name: string): string {
-  const prefix = category === 'clothes' ? 'CL' : category === 'shoes' ? 'SH' : 'BG';
+  const prefixMap: Record<ProductCategory, string> = {
+    clothes: 'CL',
+    mens_fashion: 'MF',
+    womens_fashion: 'WF',
+    shoes: 'SH',
+    bags: 'HB',
+    curtains_carpets: 'CC',
+  };
+  const prefix = prefixMap[category] || 'IW';
   const slug = name
     .replace(/[^a-zA-Z0-9]/g, '')
     .toUpperCase()
@@ -126,6 +148,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   // Add Product Form State
   const [showAddForm, setShowAddForm] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerAutoFill, setScannerAutoFill] = useState(false);
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
   const [category, setCategory] = useState<ProductCategory>('clothes');
@@ -510,14 +534,28 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </button>
 
           {canManage && isOnline && (
-            <button
-              type="button"
-              onClick={() => setShowAddForm((prev) => !prev)}
-              className="min-h-[42px] inline-flex items-center gap-2 bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#E5C158] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              {showAddForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-              <span>{showAddForm ? 'Close Form' : 'Add Product'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setScannerAutoFill(false);
+                  setScannerOpen(true);
+                }}
+                className="min-h-[42px] inline-flex items-center gap-2 border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-4 py-2 text-xs font-semibold text-[#F3E5AB] hover:bg-[#D4AF37]/20 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <QrCode className="h-4 w-4 text-[#D4AF37]" />
+                <span>Scan Barcode</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowAddForm((prev) => !prev)}
+                className="min-h-[42px] inline-flex items-center gap-2 bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#E5C158] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {showAddForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                <span>{showAddForm ? 'Close Form' : 'Add Product'}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -574,7 +612,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         >
           <div className="flex items-center justify-between">
             <h2 className="font-display text-base font-semibold text-zinc-100">
-              Add New Product (Clothes, Shoes or Bags)
+              Add New Product
             </h2>
           </div>
 
@@ -588,9 +626,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 onChange={(e) => handleCategoryChange(e.target.value as ProductCategory)}
                 className="min-h-[42px] w-full border border-zinc-800 bg-[#09090B] px-3 py-2 text-sm text-zinc-100 focus:border-[#D4AF37] focus:outline-none"
               >
-                <option value="clothes">Clothes</option>
+                <option value="mens_fashion">Men&apos;s Fashion</option>
+                <option value="womens_fashion">Women&apos;s Fashion</option>
                 <option value="shoes">Shoes</option>
-                <option value="bags">Bags</option>
+                <option value="bags">Handbags</option>
+                <option value="curtains_carpets">Curtains &amp; Carpets</option>
+                <option value="clothes">Clothes (General)</option>
               </select>
             </div>
 
@@ -610,15 +651,29 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                SKU (Auto if blank)
+                SKU / Barcode (Auto if blank)
               </label>
-              <input
-                type="text"
-                value={sku}
-                onChange={(e) => setSku(e.target.value.toUpperCase())}
-                placeholder="IW-CL-BLAZ-101"
-                className="min-h-[42px] w-full border border-zinc-800 bg-[#09090B] px-3.5 py-2 font-mono-tabular text-sm text-zinc-100 focus:border-[#D4AF37] focus:outline-none"
-              />
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={sku}
+                  onChange={(e) => setSku(e.target.value.toUpperCase())}
+                  placeholder="IW-CL-BLAZ-101"
+                  className="min-h-[42px] flex-1 min-w-0 border border-zinc-800 bg-[#09090B] px-3.5 py-2 font-mono-tabular text-sm text-zinc-100 focus:border-[#D4AF37] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScannerAutoFill(true);
+                    setScannerOpen(true);
+                  }}
+                  title="Scan barcode or QR into SKU"
+                  className="min-h-[42px] inline-flex items-center gap-1.5 border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-3 py-2 text-xs font-medium text-[#F3E5AB] hover:bg-[#D4AF37]/20 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <QrCode className="h-4 w-4 text-[#D4AF37]" />
+                  <span>Scan</span>
+                </button>
+              </div>
             </div>
 
             <div>
@@ -877,19 +932,29 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       {/* Filter Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center border border-zinc-800 bg-[#111114] p-0.5 text-xs">
-            {(['all', 'clothes', 'shoes', 'bags'] as const).map((cat) => (
+          <div className="flex flex-wrap items-center border border-zinc-800 bg-[#111114] p-0.5 text-xs">
+            {(
+              [
+                'all',
+                'mens_fashion',
+                'womens_fashion',
+                'shoes',
+                'bags',
+                'curtains_carpets',
+                'clothes',
+              ] as const
+            ).map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategoryFilter(cat)}
-                className={`px-3 py-1.5 capitalize transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   categoryFilter === cat
                     ? 'bg-[#D4AF37] text-[#09090B] font-semibold'
                     : 'text-zinc-400 hover:text-zinc-100'
                 }`}
               >
-                {cat}
+                {cat === 'all' ? 'All' : CATEGORY_LABELS[cat]}
               </button>
             ))}
           </div>
@@ -1325,6 +1390,29 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       </section>
         </>
       )}
+
+      <InventoryBarcodeScannerModal
+        isOpen={scannerOpen}
+        products={products}
+        currencySymbol={settings.currencySymbol}
+        autoApplyNewBarcode={scannerAutoFill}
+        isOnline={isOnline}
+        onClose={() => setScannerOpen(false)}
+        onApplyNewSku={(skuCode) => {
+          setSku(skuCode);
+          setShowAddForm(true);
+          setNotice(`Scanned barcode ${skuCode} loaded into Add New Product.`);
+        }}
+        onQuickRestock={async (variantId, deltaQty, scannedCode) => {
+          await adjustVariantStock(variantId, {
+            deltaQty,
+            reason: 'restock',
+            reference: `Barcode Scan (${scannedCode})`,
+          });
+          await loadInventory();
+          onInventoryChanged();
+        }}
+      />
     </div>
   );
 };

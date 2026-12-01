@@ -5,6 +5,7 @@ import { fetchAuditLogs } from '../lib/api.ts';
 
 interface AuditLogViewProps {
   isOwner: boolean;
+  canViewReadOnly?: boolean;
   isOnline: boolean;
   settings: BusinessSettings;
   fallbackLogs: AuditLog[];
@@ -116,6 +117,40 @@ function formatActionLabel(action: string): {
         category: 'Authentication',
         toneClass: 'text-zinc-300',
       };
+    case 'SECURITY_POLICY_UPDATED':
+      return {
+        title: 'Security Policy Updated',
+        category: 'Security Policy',
+        toneClass: 'text-[#F3E5AB]',
+      };
+    case 'ACCOUNT_LOCKED_MANUAL':
+    case 'ACCOUNT_AUTO_LOCKED':
+      return {
+        title:
+          action === 'ACCOUNT_AUTO_LOCKED'
+            ? 'Account Auto-Locked'
+            : 'Account Locked by CEO',
+        category: 'Security Lock',
+        toneClass: 'text-red-400',
+      };
+    case 'ACCOUNT_UNLOCKED':
+      return {
+        title: 'Account Unlocked',
+        category: 'Security Lock',
+        toneClass: 'text-emerald-400',
+      };
+    case 'SECURITY_INCIDENT_UPDATED':
+      return {
+        title: 'Security Incident Reviewed',
+        category: 'Incident Response',
+        toneClass: 'text-[#D4AF37]',
+      };
+    case 'SUSPICIOUS_ACTIVITY_BLOCKED':
+      return {
+        title: 'Suspicious Activity Blocked',
+        category: 'Security Alert',
+        toneClass: 'text-red-400',
+      };
     default:
       return {
         title: action.replace(/_/g, ' '),
@@ -127,10 +162,12 @@ function formatActionLabel(action: string): {
 
 export const AuditLogView: React.FC<AuditLogViewProps> = ({
   isOwner,
+  canViewReadOnly = false,
   isOnline,
   settings,
   fallbackLogs,
 }) => {
+  const canInspect = isOwner || canViewReadOnly;
   const [logs, setLogs] = useState<AuditLog[]>(fallbackLogs);
   const [scope, setScope] = useState<AuditLogScope>('admin');
   const [searchQuery, setSearchQuery] = useState('');
@@ -142,7 +179,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
   }, [fallbackLogs]);
 
   const loadAuditLogs = useCallback(async () => {
-    if (!isOwner || !isOnline) return;
+    if (!canInspect || !isOnline) return;
     setLoading(true);
     setError(null);
     try {
@@ -153,7 +190,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [isOwner, isOnline]);
+  }, [canInspect, isOnline]);
 
   useEffect(() => {
     loadAuditLogs();
@@ -193,7 +230,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({
     });
   }, [logs, scope, searchQuery]);
 
-  if (!isOwner) {
+  if (!canInspect) {
     return (
       <div className="border border-zinc-800 bg-[#111114] p-8 max-w-2xl space-y-3">
         <div className="flex items-center gap-2 text-xs font-medium text-[#D4AF37]">

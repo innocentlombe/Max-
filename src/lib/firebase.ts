@@ -2,10 +2,12 @@ import { initializeApp } from 'firebase/app';
 import {
   EmailAuthProvider,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   reauthenticateWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updatePassword,
 } from 'firebase/auth';
@@ -31,9 +33,11 @@ testConnection();
 
 export {
   EmailAuthProvider,
+  getRedirectResult,
   reauthenticateWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updatePassword,
 };

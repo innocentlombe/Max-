@@ -7,10 +7,10 @@ interface State {
 }
 
 export class FirestoreErrorBoundary extends React.Component<
-  { children: React.ReactNode },
+  { children: React.ReactNode; title?: string },
   State
 > {
-  constructor(props: { children: React.ReactNode }) {
+  constructor(props: { children: React.ReactNode; title?: string }) {
     super(props);
     this.state = { hasError: false, message: '' };
   }
@@ -38,7 +38,7 @@ export class FirestoreErrorBoundary extends React.Component<
           <div className="flex items-center gap-2 text-red-300">
             <AlertTriangle className="h-5 w-5 shrink-0" />
             <h3 className="font-display text-sm font-semibold">
-              Firestore Product Management Error
+              {this.props.title || 'Firestore Data Error'}
             </h3>
           </div>
           <p className="text-xs text-red-200 leading-relaxed">{this.state.message}</p>

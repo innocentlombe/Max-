@@ -10,19 +10,199 @@
     <meta name="apple-mobile-web-app-title" content="InnoWear" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <title>InnoWear IEMS — Executive Control Centre</title>
-    <meta name="description" content="InnoWear Integrated Enterprise Management System — Secure CEO control centre, ZMW business configuration, and role-based cloud foundation." />
-    <meta property="og:title" content="InnoWear IEMS — Executive Control Centre" />
-    <meta property="og:description" content="InnoWear Integrated Enterprise Management System — Secure CEO control centre, ZMW business configuration, and role-based cloud foundation." />
+    <!-- INNOWEAR_CANONICAL -->
+    <title>InnoWear IEMS — Fashion Store &amp; Control Centre</title>
+    <meta
+      name="description"
+      content="Shop InnoWear Fashion Collection online 24/7 or manage ZMW POS sales, inventory, and mobile money payments across desktop and mobile."
+    />
+    <meta
+      name="keywords"
+      content="InnoWear, InnoWear Fashion Collection, InnoWear IEMS, Lusaka fashion store, Zambia online shopping, ZMW POS inventory"
+    />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1"
+    />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="InnoWear Fashion Collection" />
+    <meta property="og:locale" content="en_ZM" />
+    <meta property="og:url" content="/" />
+    <meta
+      property="og:title"
+      content="InnoWear IEMS — Fashion Store &amp; Control Centre"
+    />
+    <meta
+      property="og:description"
+      content="Shop InnoWear Fashion Collection online 24/7 or manage ZMW POS sales, inventory, and mobile money payments across desktop and mobile."
+    />
+    <meta property="og:image" content="/innowear-emblem.jpg" />
+    <meta
+      property="og:image:alt"
+      content="InnoWear Fashion Collection gold and black emblem"
+    />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="InnoWear IEMS — Fashion Store &amp; Control Centre"
+    />
+    <meta
+      name="twitter:description"
+      content="Shop InnoWear Fashion Collection online 24/7 or manage ZMW POS sales, inventory, and mobile money payments across desktop and mobile."
+    />
+    <meta name="twitter:image" content="/innowear-emblem.jpg" />
+    <script id="innowear-jsonld" type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "ClothingStore",
+            "name": "InnoWear Fashion Collection",
+            "description": "Shop InnoWear Fashion Collection clothes, shoes, and bags online 24/7 in Lusaka, Zambia.",
+            "address": {
+              "@type": "PostalAddress",
+              "addressLocality": "Lusaka",
+              "addressCountry": "ZM"
+            },
+            "currenciesAccepted": "ZMW",
+            "paymentAccepted": "Cash, Airtel Money, MTN MoMo, Card"
+          },
+          {
+            "@type": "WebApplication",
+            "name": "InnoWear IEMS",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "All",
+            "description": "Shop InnoWear Fashion Collection online 24/7 or manage ZMW POS sales, inventory, and mobile money payments across desktop and mobile.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "ZMW"
+            }
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('innowear_theme');
+          var theme = t === 'light' ? 'light' : 'dark';
+          document.documentElement.classList.add(theme);
+          document.documentElement.setAttribute('data-theme', theme);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'light' ? '#F7F6F2' : '#09090B');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#09090B] text-zinc-100 antialiased selection:bg-[#D4AF37]/30 selection:text-[#F3E5AB]">
-    <div id="root"></div>
+    <div id="root">
+      <style>
+        @keyframes iwBootSweep {
+          0% { transform: translate3d(-100%, 0, 0); }
+          100% { transform: translate3d(260%, 0, 0); }
+        }
+        #iw-boot-splash {
+          min-height: 100vh;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          align-items: center;
+          padding: 24px;
+          background: radial-gradient(circle at 50% 38%, rgba(212, 175, 55, 0.14), #09090b 62%);
+          color: #f4f4f5;
+          font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+        }
+        #iw-boot-card {
+          width: 100%;
+          max-width: 448px;
+          border: 1px solid rgba(212, 175, 55, 0.4);
+          background: rgba(13, 13, 16, 0.95);
+          padding: 8px;
+          margin: auto 0;
+          box-sizing: border-box;
+        }
+        #iw-boot-inner {
+          border: 1px solid rgba(212, 175, 55, 0.2);
+          background: linear-gradient(180deg, #13120e 0%, #0b0b0d 55%, #09090b 100%);
+          padding: 40px 28px;
+          text-align: center;
+        }
+        #iw-boot-emblem {
+          width: 96px;
+          height: 96px;
+          margin: 0 auto;
+          border-radius: 9999px;
+          overflow: hidden;
+          border: 2px solid #d4af37;
+          background: #141417;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        #iw-boot-emblem img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          transform: scale(1.48);
+        }
+        #iw-boot-bar {
+          height: 3px;
+          width: 100%;
+          background: rgba(39, 39, 42, 0.9);
+          overflow: hidden;
+          margin: 24px 0 12px;
+        }
+        #iw-boot-bar > div {
+          height: 100%;
+          width: 40%;
+          background: linear-gradient(90deg, #8a6d1c, #f3e5ab, #d4af37);
+          animation: iwBootSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          #iw-boot-bar > div {
+            animation: none;
+            width: 100%;
+          }
+        }
+      </style>
+      <div id="iw-boot-splash" class="preserve-dark" role="status" aria-live="polite">
+        <div style="height:24px"></div>
+        <div id="iw-boot-card">
+          <div id="iw-boot-inner">
+            <div id="iw-boot-emblem">
+              <img
+                src="/innowear-emblem.jpg"
+                alt="InnoWear Fashion Collection emblem"
+                onerror="this.style.display='none';this.parentNode.innerHTML='<span style=&quot;font-family:Outfit,sans-serif;font-size:28px;font-weight:700;color:#d4af37;letter-spacing:0.08em&quot;>IW</span>';"
+              />
+            </div>
+            <h1 style="margin:20px 0 4px;font-family:'Outfit',system-ui,sans-serif;font-size:28px;font-weight:700;letter-spacing:0.24em;color:#f3e5ab">
+              INNOWEAR
+            </h1>
+            <p style="margin:0;font-family:'Outfit',system-ui,sans-serif;font-size:12px;font-weight:600;letter-spacing:0.38em;color:#d4af37">
+              FASHION COLLECTION
+            </p>
+            <p style="margin:6px 0 0;font-size:10px;font-weight:500;letter-spacing:0.2em;color:#a1a1aa">
+              INTEGRATED ENTERPRISE MANAGEMENT SYSTEM
+            </p>
+            <div id="iw-boot-bar"><div></div></div>
+            <p style="margin:0 0 4px;font-size:12px;font-weight:500;letter-spacing:0.04em;color:#f3e5ab">
+              Loading InnoWear Fashion Collection...
+            </p>
+            <p style="margin:0;font-size:11px;color:#71717a">
+              Preparing storefront &amp; live enterprise console
+            </p>
+          </div>
+        </div>
+        <p style="margin:0;font-size:11px;letter-spacing:0.08em;color:#71717a">
+          © 2026 InnoWear Fashion Collection
+        </p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

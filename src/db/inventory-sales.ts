@@ -1,17 +1,33 @@
 import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
+  customers,
+  expenses,
+  notificationsFeed,
+  onlineOrderItems,
+  onlineOrders,
   products,
   productVariants,
+  returnsRecords,
   saleItems,
   salesOrders,
   stockMovements,
+  supplierPurchases,
+  suppliers,
   type Product,
   type ProductVariant,
   type SaleItem,
   type SalesOrder,
 } from './schema.ts';
 import { getBusinessSettings, recordAuditLog } from './repository.ts';
+import type {
+  BestSellingProductMetric,
+  BusinessAlertItem,
+  DepartmentId,
+  MonthlySalesPoint,
+  ProductCategory,
+  RecentDashboardTransaction,
+} from '../types.ts';
 
 export interface ProductWithVariants extends Product {
   variants: ProductVariant[];
@@ -106,7 +122,7 @@ export async function createProductWithVariants(
   input: {
     sku: string;
     name: string;
-    category: 'clothes' | 'shoes' | 'bags';
+    category: ProductCategory;
     costPriceZmw: number;
     sellingPriceZmw: number;
     description: string;
@@ -776,32 +792,485 @@ export async function deleteSaleById(
   }
 }
 
+const MONTH_SHORT_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function getLusakaMonthKey(dateInput: Date | string): string {
+  const lusakaOffsetMs = 2 * 60 * 60 * 1000;
+  const parsed = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  const d = new Date(parsed.getTime() + lusakaOffsetMs);
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
 export async function getOperationalSummary() {
   try {
-    const [allVariants, allSales] = await Promise.all([
+    const now = new Date();
+    // Africa/Lusaka is UTC+2 (no DST)
+    const lusakaOffsetMs = 2 * 60 * 60 * 1000;
+    const lusakaNow = new Date(now.getTime() + lusakaOffsetMs);
+    const todayStartMs =
+      Date.UTC(lusakaNow.getUTCFullYear(), lusakaNow.getUTCMonth(), lusakaNow.getUTCDate()) -
+      lusakaOffsetMs;
+
+    const [
+      activeProducts,
+      allVariants,
+      allSales,
+      allSaleItems,
+      allOnlineOrders,
+      allOnlineOrderItems,
+      allCustomers,
+      allExpenses,
+      allReturns,
+      allSupplierPurchases,
+      recentFeedNotifications,
+    ] = await Promise.all([
+      db
+        .select({ id: products.id, name: products.name })
+        .from(products)
+        .where(eq(products.isActive, true)),
       db
         .select({
+          id: productVariants.id,
+          productId: productVariants.productId,
+          productName: products.name,
+          sku: products.sku,
+          size: productVariants.size,
+          colour: productVariants.colour,
           stockQty: productVariants.stockQty,
           reorderLevel: productVariants.reorderLevel,
+          updatedAt: productVariants.updatedAt,
         })
         .from(productVariants)
         .innerJoin(products, eq(productVariants.productId, products.id))
         .where(eq(products.isActive, true)),
-      db.select().from(salesOrders),
+      db
+        .select({
+          id: salesOrders.id,
+          receiptNumber: salesOrders.receiptNumber,
+          customerName: salesOrders.customerName,
+          paymentMethod: salesOrders.paymentMethod,
+          totalZmw: salesOrders.totalZmw,
+          cashierUid: salesOrders.cashierUid,
+          createdAt: salesOrders.createdAt,
+        })
+        .from(salesOrders)
+        .orderBy(desc(salesOrders.createdAt)),
+      db
+        .select({
+          saleId: saleItems.saleId,
+          productId: saleItems.productId,
+          productName: saleItems.productName,
+          category: saleItems.category,
+          quantity: saleItems.quantity,
+          lineTotalZmw: saleItems.lineTotalZmw,
+        })
+        .from(saleItems),
+      db
+        .select({
+          id: onlineOrders.id,
+          orderRef: onlineOrders.orderRef,
+          customerName: onlineOrders.customerName,
+          paymentMethod: onlineOrders.paymentMethod,
+          paymentStatus: onlineOrders.paymentStatus,
+          totalZmw: onlineOrders.totalZmw,
+          linkedSaleId: onlineOrders.linkedSaleId,
+          paidAt: onlineOrders.paidAt,
+          createdAt: onlineOrders.createdAt,
+        })
+        .from(onlineOrders)
+        .orderBy(desc(onlineOrders.createdAt)),
+      db
+        .select({
+          orderId: onlineOrderItems.orderId,
+          productId: onlineOrderItems.productId,
+          productName: onlineOrderItems.productName,
+          category: onlineOrderItems.category,
+          quantity: onlineOrderItems.quantity,
+          lineTotalZmw: onlineOrderItems.lineTotalZmw,
+        })
+        .from(onlineOrderItems),
+      db.select({ id: customers.id }).from(customers),
+      db
+        .select({
+          id: expenses.id,
+          category: expenses.category,
+          vendor: expenses.vendor,
+          description: expenses.description,
+          receiptRef: expenses.receiptRef,
+          paymentMethod: expenses.paymentMethod,
+          amountZmw: expenses.amountZmw,
+          expenseDate: expenses.expenseDate,
+          createdAt: expenses.createdAt,
+        })
+        .from(expenses)
+        .orderBy(desc(expenses.createdAt)),
+      db.select({ refundAmountZmw: returnsRecords.refundAmountZmw }).from(returnsRecords),
+      db
+        .select({
+          id: supplierPurchases.id,
+          purchaseRef: supplierPurchases.purchaseRef,
+          companyName: suppliers.companyName,
+          itemSummary: supplierPurchases.itemSummary,
+          amountZmw: supplierPurchases.amountZmw,
+          paidZmw: supplierPurchases.paidZmw,
+          status: supplierPurchases.status,
+          purchaseDate: supplierPurchases.purchaseDate,
+          createdAt: supplierPurchases.createdAt,
+        })
+        .from(supplierPurchases)
+        .leftJoin(suppliers, eq(supplierPurchases.supplierId, suppliers.id))
+        .orderBy(desc(supplierPurchases.createdAt)),
+      db
+        .select({
+          id: notificationsFeed.id,
+          category: notificationsFeed.category,
+          severity: notificationsFeed.severity,
+          title: notificationsFeed.title,
+          body: notificationsFeed.body,
+          targetDepartment: notificationsFeed.targetDepartment,
+          createdAt: notificationsFeed.createdAt,
+        })
+        .from(notificationsFeed)
+        .orderBy(desc(notificationsFeed.createdAt))
+        .limit(8),
     ]);
 
     const totalStockUnits = allVariants.reduce((sum, v) => sum + v.stockQty, 0);
-    const lowStockCount = allVariants.filter(
-      (v) => v.stockQty <= v.reorderLevel
-    ).length;
-    const totalSalesRevenueZmw = allSales.reduce((sum, s) => sum + s.totalZmw, 0);
+    const lowStockVariants = allVariants
+      .filter((v) => v.stockQty <= v.reorderLevel)
+      .sort((a, b) => a.stockQty - b.stockQty);
+    const lowStockCount = lowStockVariants.length;
+
+    // Paid online orders that have NOT already generated a linked salesOrders row
+    const unlinkedPaidOnlineOrders = allOnlineOrders.filter(
+      (ord) => ord.paymentStatus === 'paid' && ord.linkedSaleId == null
+    );
+    const unlinkedPaidOrderIdSet = new Set(unlinkedPaidOnlineOrders.map((o) => o.id));
+
+    // 1. Total revenue & 4. Total orders & Today's sales (no double counting!)
+    let totalRevenueZmw = 0;
+    let todaySalesZmw = 0;
+    let todayOrdersCount = 0;
+
+    for (const sale of allSales) {
+      totalRevenueZmw += sale.totalZmw;
+      if (new Date(sale.createdAt).getTime() >= todayStartMs) {
+        todaySalesZmw += sale.totalZmw;
+        todayOrdersCount += 1;
+      }
+    }
+
+    for (const ord of unlinkedPaidOnlineOrders) {
+      totalRevenueZmw += ord.totalZmw;
+      const orderTime = new Date(ord.paidAt || ord.createdAt).getTime();
+      if (orderTime >= todayStartMs) {
+        todaySalesZmw += ord.totalZmw;
+        todayOrdersCount += 1;
+      }
+    }
+
+    const totalOrdersCount = allSales.length + unlinkedPaidOnlineOrders.length;
+
+    // 2. Total expenses & 3. Net profit
+    const totalExpensesZmw = allExpenses.reduce((sum, e) => sum + e.amountZmw, 0);
+    const totalRefundsZmw = allReturns.reduce((sum, r) => sum + r.refundAmountZmw, 0);
+    const netProfitZmw = totalRevenueZmw - totalExpensesZmw - totalRefundsZmw;
+
+    // 6. Outstanding payments (pending/processing online orders + unpaid supplier payables)
+    const pendingOnlineOrders = allOnlineOrders.filter(
+      (ord) => ord.paymentStatus === 'pending' || ord.paymentStatus === 'processing'
+    );
+    const outstandingOnlineOrdersZmw = pendingOnlineOrders.reduce(
+      (sum, ord) => sum + ord.totalZmw,
+      0
+    );
+
+    const unpaidSuppliers = allSupplierPurchases.filter(
+      (p) => p.status !== 'paid' && p.amountZmw - p.paidZmw > 0.005
+    );
+    const outstandingSuppliersZmw = unpaidSuppliers.reduce(
+      (sum, p) => sum + Math.max(0, p.amountZmw - p.paidZmw),
+      0
+    );
+    const outstandingPaymentsZmw = outstandingOnlineOrdersZmw + outstandingSuppliersZmw;
+
+    // 7. Best-selling products (from saleItems + any unlinked paid onlineOrderItems)
+    const productStatsMap = new Map<string, BestSellingProductMetric>();
+    const addSoldLine = (line: {
+      productId: number;
+      productName: string;
+      category: string;
+      quantity: number;
+      lineTotalZmw: number;
+    }) => {
+      const key = line.productId > 0 ? String(line.productId) : line.productName;
+      const existing = productStatsMap.get(key);
+      if (existing) {
+        existing.unitsSold += line.quantity;
+        existing.revenueZmw += line.lineTotalZmw;
+      } else {
+        productStatsMap.set(key, {
+          productId: line.productId,
+          productName: line.productName,
+          category: line.category,
+          unitsSold: line.quantity,
+          revenueZmw: line.lineTotalZmw,
+        });
+      }
+    };
+
+    for (const item of allSaleItems) {
+      addSoldLine(item);
+    }
+    for (const item of allOnlineOrderItems) {
+      if (unlinkedPaidOrderIdSet.has(item.orderId)) {
+        addSoldLine(item);
+      }
+    }
+
+    const bestSellingProducts: BestSellingProductMetric[] = Array.from(productStatsMap.values())
+      .map((entry) => ({
+        ...entry,
+        revenueZmw: Number(entry.revenueZmw.toFixed(2)),
+      }))
+      .sort((a, b) => b.revenueZmw - a.revenueZmw || b.unitsSold - a.unitsSold)
+      .slice(0, 5);
+
+    // 8. Monthly sales graph (last 6 calendar months in Africa/Lusaka)
+    const monthlyPoints: MonthlySalesPoint[] = [];
+    const monthBucketMap = new Map<string, MonthlySalesPoint>();
+    const baseYear = lusakaNow.getUTCFullYear();
+    const baseMonth = lusakaNow.getUTCMonth();
+
+    for (let offset = 5; offset >= 0; offset -= 1) {
+      const d = new Date(Date.UTC(baseYear, baseMonth - offset, 1));
+      const yr = d.getUTCFullYear();
+      const mo = d.getUTCMonth();
+      const monthKey = `${yr}-${String(mo + 1).padStart(2, '0')}`;
+      const point: MonthlySalesPoint = {
+        monthKey,
+        label: MONTH_SHORT_NAMES[mo] ?? monthKey,
+        year: yr,
+        revenueZmw: 0,
+        expensesZmw: 0,
+        ordersCount: 0,
+      };
+      monthlyPoints.push(point);
+      monthBucketMap.set(monthKey, point);
+    }
+
+    for (const sale of allSales) {
+      const bucket = monthBucketMap.get(getLusakaMonthKey(sale.createdAt));
+      if (bucket) {
+        bucket.revenueZmw += sale.totalZmw;
+        bucket.ordersCount += 1;
+      }
+    }
+
+    for (const ord of unlinkedPaidOnlineOrders) {
+      const bucket = monthBucketMap.get(getLusakaMonthKey(ord.paidAt || ord.createdAt));
+      if (bucket) {
+        bucket.revenueZmw += ord.totalZmw;
+        bucket.ordersCount += 1;
+      }
+    }
+
+    for (const exp of allExpenses) {
+      const expMonthKey =
+        typeof exp.expenseDate === 'string' && /^\d{4}-\d{2}/.test(exp.expenseDate)
+          ? exp.expenseDate.slice(0, 7)
+          : getLusakaMonthKey(exp.createdAt);
+      const bucket = monthBucketMap.get(expMonthKey);
+      if (bucket) {
+        bucket.expensesZmw += exp.amountZmw;
+      }
+    }
+
+    const monthlySales = monthlyPoints.map((pt) => ({
+      ...pt,
+      revenueZmw: Number(pt.revenueZmw.toFixed(2)),
+      expensesZmw: Number(pt.expensesZmw.toFixed(2)),
+    }));
+
+    // 9. Recent transactions (POS sales, online orders, expenses merged descending)
+    const txList: RecentDashboardTransaction[] = [];
+
+    for (const sale of allSales.slice(0, 10)) {
+      const isOnlineLinked = sale.cashierUid === 'online-storefront';
+      txList.push({
+        id: `sale-${sale.id}`,
+        kind: isOnlineLinked ? 'online_paid' : 'pos_sale',
+        reference: sale.receiptNumber,
+        title: sale.customerName || 'Walk-in Customer',
+        channel: isOnlineLinked ? 'Online Store' : 'POS',
+        paymentMethod: sale.paymentMethod,
+        status: 'paid',
+        amountZmw: Number(sale.totalZmw.toFixed(2)),
+        createdAt: sale.createdAt.toISOString(),
+        targetDepartment: isOnlineLinked ? 'payments' : 'pos',
+      });
+    }
+
+    for (const ord of allOnlineOrders.slice(0, 10)) {
+      if (ord.paymentStatus === 'paid' && ord.linkedSaleId != null) continue;
+      txList.push({
+        id: `online-${ord.id}`,
+        kind: ord.paymentStatus === 'paid' ? 'online_paid' : 'online_order',
+        reference: ord.orderRef,
+        title: ord.customerName || 'Online Customer',
+        channel: 'Online Store',
+        paymentMethod: ord.paymentMethod,
+        status: ord.paymentStatus,
+        amountZmw: Number(ord.totalZmw.toFixed(2)),
+        createdAt: ord.createdAt.toISOString(),
+        targetDepartment: 'payments',
+      });
+    }
+
+    for (const exp of allExpenses.slice(0, 8)) {
+      txList.push({
+        id: `expense-${exp.id}`,
+        kind: 'expense',
+        reference: exp.receiptRef || `EXP-${exp.id}`,
+        title: exp.vendor ? `${exp.vendor} — ${exp.description}` : exp.description,
+        channel: exp.category,
+        paymentMethod: exp.paymentMethod,
+        status: 'expense',
+        amountZmw: Number((-Math.abs(exp.amountZmw)).toFixed(2)),
+        createdAt: exp.createdAt.toISOString(),
+        targetDepartment: 'accounting',
+      });
+    }
+
+    const recentTransactions = txList
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 8);
+
+    // 10. Business alerts (real low/zero stock, pending online payments, unpaid suppliers, system feed)
+    const businessAlerts: BusinessAlertItem[] = [];
+
+    for (const variant of lowStockVariants.slice(0, 4)) {
+      const isOut = variant.stockQty <= 0;
+      businessAlerts.push({
+        id: `stock-${variant.id}`,
+        severity: isOut ? 'critical' : 'warning',
+        category: 'stock',
+        title: isOut
+          ? `Out of stock: ${variant.productName}`
+          : `Low stock: ${variant.productName}`,
+        detail: `${variant.size} / ${variant.colour} (${variant.sku}) — ${variant.stockQty} left (reorder at ${variant.reorderLevel})`,
+        targetDepartment: 'inventory',
+        createdAt: variant.updatedAt.toISOString(),
+      });
+    }
+
+    for (const ord of pendingOnlineOrders.slice(0, 2)) {
+      businessAlerts.push({
+        id: `payment-${ord.id}`,
+        severity: 'warning',
+        category: 'payment',
+        title: `Awaiting payment: ${ord.orderRef}`,
+        detail: `${ord.customerName} — K${ord.totalZmw.toFixed(2)} (${ord.paymentStatus})`,
+        targetDepartment: 'payments',
+        createdAt: ord.createdAt.toISOString(),
+      });
+    }
+
+    for (const sup of unpaidSuppliers.slice(0, 2)) {
+      const balance = Math.max(0, sup.amountZmw - sup.paidZmw);
+      businessAlerts.push({
+        id: `supplier-${sup.id}`,
+        severity: 'warning',
+        category: 'supplier',
+        title: `Supplier balance: ${sup.companyName || sup.purchaseRef}`,
+        detail: `${sup.purchaseRef} (${sup.itemSummary}) — K${balance.toFixed(2)} owing`,
+        targetDepartment: 'suppliers',
+        createdAt: sup.createdAt.toISOString(),
+      });
+    }
+
+    const allowedDepartments = new Set<string>([
+      'overview',
+      'pos',
+      'inventory',
+      'crm',
+      'accounting',
+      'payments',
+      'orders',
+      'store',
+      'feedback',
+      'suppliers',
+      'loyalty',
+      'returns',
+      'employees',
+      'reports',
+      'notifications',
+      'audit-log',
+      'system-updates',
+      'settings',
+    ]);
+
+    for (const note of recentFeedNotifications) {
+      if (businessAlerts.length >= 8) break;
+      if (note.category === 'low_stock' && lowStockVariants.length > 0) continue;
+      const mappedDept = allowedDepartments.has(note.targetDepartment)
+        ? (note.targetDepartment as DepartmentId)
+        : 'notifications';
+      businessAlerts.push({
+        id: `feed-${note.id}`,
+        severity:
+          note.severity === 'critical'
+            ? 'critical'
+            : note.severity === 'warning'
+              ? 'warning'
+              : 'info',
+        category: note.category === 'low_stock' ? 'stock' : 'system',
+        title: note.title,
+        detail: note.body,
+        targetDepartment: mappedDept,
+        createdAt: note.createdAt.toISOString(),
+      });
+    }
 
     return {
       totalStockUnits,
       lowStockCount,
       variantCount: allVariants.length,
       totalSalesCount: allSales.length,
-      totalSalesRevenueZmw: Number(totalSalesRevenueZmw.toFixed(2)),
+      totalSalesRevenueZmw: Number(totalRevenueZmw.toFixed(2)),
+      totalRevenueZmw: Number(totalRevenueZmw.toFixed(2)),
+      totalExpensesZmw: Number(totalExpensesZmw.toFixed(2)),
+      totalRefundsZmw: Number(totalRefundsZmw.toFixed(2)),
+      totalOrdersCount,
+      todaySalesZmw: Number(todaySalesZmw.toFixed(2)),
+      todayOrdersCount,
+      totalProductsCount: activeProducts.length,
+      totalCustomersCount: allCustomers.length,
+      netProfitZmw: Number(netProfitZmw.toFixed(2)),
+      outstandingPaymentsZmw: Number(outstandingPaymentsZmw.toFixed(2)),
+      outstandingOnlineOrdersZmw: Number(outstandingOnlineOrdersZmw.toFixed(2)),
+      outstandingOnlineOrdersCount: pendingOnlineOrders.length,
+      outstandingSuppliersZmw: Number(outstandingSuppliersZmw.toFixed(2)),
+      outstandingSuppliersCount: unpaidSuppliers.length,
+      bestSellingProducts,
+      monthlySales,
+      recentTransactions,
+      businessAlerts: businessAlerts.slice(0, 8),
     };
   } catch (error) {
     console.error('Failed to compute operational summary:', error);
@@ -811,6 +1280,24 @@ export async function getOperationalSummary() {
       variantCount: 0,
       totalSalesCount: 0,
       totalSalesRevenueZmw: 0,
+      totalRevenueZmw: 0,
+      totalExpensesZmw: 0,
+      totalRefundsZmw: 0,
+      totalOrdersCount: 0,
+      todaySalesZmw: 0,
+      todayOrdersCount: 0,
+      totalProductsCount: 0,
+      totalCustomersCount: 0,
+      netProfitZmw: 0,
+      outstandingPaymentsZmw: 0,
+      outstandingOnlineOrdersZmw: 0,
+      outstandingOnlineOrdersCount: 0,
+      outstandingSuppliersZmw: 0,
+      outstandingSuppliersCount: 0,
+      bestSellingProducts: [],
+      monthlySales: [],
+      recentTransactions: [],
+      businessAlerts: [],
     };
   }
 }

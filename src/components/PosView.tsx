@@ -32,10 +32,12 @@ interface PosViewProps {
   settings: BusinessSettings;
   canSell: boolean;
   canDeleteReceipts?: boolean;
+  canAccessInventory?: boolean;
   isOwner?: boolean;
+  isCashier?: boolean;
   isOnline: boolean;
   onSaleCompleted: () => void;
-  onGoToInventory: () => void;
+  onGoToInventory?: () => void;
   onSettingsUpdated?: (next: BusinessSettings) => void;
 }
 
@@ -62,7 +64,9 @@ export const PosView: React.FC<PosViewProps> = ({
   settings,
   canSell,
   canDeleteReceipts = false,
+  canAccessInventory = true,
   isOwner = false,
+  isCashier = false,
   isOnline,
   onSaleCompleted,
   onGoToInventory,
@@ -304,28 +308,36 @@ export const PosView: React.FC<PosViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Front of Cashier: CEO Portrait & Terminal Header */}
+      {/* POS Terminal Header (CEO portrait hidden for Cashiers) */}
       <section className="border border-zinc-800 bg-[#111114] p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 min-w-0">
-          <div className="relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 border border-[#D4AF37]/60 bg-[#09090B] overflow-hidden flex items-center justify-center">
-            {!ceoImgError ? (
-              <img
-                src={ceoPhotoSrc}
-                alt={`${settings.businessName} CEO portrait`}
-                referrerPolicy="no-referrer"
-                onError={() => setCeoImgError(true)}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <span className="font-display text-xl font-semibold text-[#D4AF37]">
-                {settings.businessName.slice(0, 2).toUpperCase()}
-              </span>
-            )}
-          </div>
+          {!isCashier ? (
+            <div className="relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 border border-[#D4AF37]/60 bg-[#09090B] overflow-hidden flex items-center justify-center">
+              {!ceoImgError ? (
+                <img
+                  src={ceoPhotoSrc}
+                  alt={`${settings.businessName} CEO portrait`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setCeoImgError(true)}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span className="font-display text-xl font-semibold text-[#D4AF37]">
+                  {settings.businessName.slice(0, 2).toUpperCase()}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="relative h-14 w-14 sm:h-16 sm:w-16 shrink-0 border border-[#D4AF37]/50 bg-[#09090B] flex items-center justify-center text-[#D4AF37]">
+              <ShoppingBag className="h-6 w-6" />
+            </div>
+          )}
 
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-[#D4AF37] font-medium">CEO / Owner</span>
+              <span className="text-[#D4AF37] font-medium">
+                {isCashier ? 'Cashier Terminal' : 'CEO / Owner'}
+              </span>
               <span className="text-zinc-600" aria-hidden="true">·</span>
               <span className="text-zinc-300 font-medium">{settings.businessName}</span>
               <span className="text-zinc-600" aria-hidden="true">·</span>
@@ -338,7 +350,7 @@ export const PosView: React.FC<PosViewProps> = ({
               {settings.tagline} · Checkout in {settings.currencyCode} ({settings.currencySymbol})
             </p>
 
-            {isOwner && isOnline && (
+            {!isCashier && isOwner && isOnline && (
               <div className="pt-1.5 flex flex-wrap items-center gap-2">
                 <label className="inline-flex items-center gap-1.5 border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-medium text-[#F3E5AB] hover:bg-[#D4AF37]/20 cursor-pointer whitespace-nowrap">
                   <Camera className="h-3.5 w-3.5" />
@@ -462,19 +474,29 @@ export const PosView: React.FC<PosViewProps> = ({
           {/* Left: Product & Variant Picker */}
           <section className="xl:col-span-7 space-y-4">
             <div className="flex flex-col sm:flex-row gap-3 justify-between">
-              <div className="flex items-center border border-zinc-800 bg-[#111114] p-0.5 text-xs self-start">
-                {(['all', 'clothes', 'shoes', 'bags'] as const).map((cat) => (
+              <div className="flex flex-wrap items-center border border-zinc-800 bg-[#111114] p-0.5 text-xs self-start">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'mens_fashion', label: "Men's" },
+                    { id: 'womens_fashion', label: "Women's" },
+                    { id: 'shoes', label: 'Shoes' },
+                    { id: 'bags', label: 'Handbags' },
+                    { id: 'curtains_carpets', label: 'Curtains & Carpets' },
+                    { id: 'clothes', label: 'Clothes' },
+                  ] as const
+                ).map((cat) => (
                   <button
-                    key={cat}
+                    key={cat.id}
                     type="button"
-                    onClick={() => setCategoryFilter(cat)}
-                    className={`px-3 py-1.5 capitalize transition-colors cursor-pointer ${
-                      categoryFilter === cat
+                    onClick={() => setCategoryFilter(cat.id)}
+                    className={`px-3 py-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      categoryFilter === cat.id
                         ? 'bg-[#D4AF37] text-[#09090B] font-semibold'
                         : 'text-zinc-400 hover:text-zinc-100'
                     }`}
                   >
-                    {cat}
+                    {cat.label}
                   </button>
                 ))}
               </div>
@@ -500,15 +522,19 @@ export const PosView: React.FC<PosViewProps> = ({
                 <ShoppingBag className="h-8 w-8 text-[#D4AF37] mx-auto" />
                 <p className="font-display text-base font-medium text-zinc-100">
                   {products.length === 0
-                    ? 'Add products in Inventory first'
+                    ? canAccessInventory
+                      ? 'Add products in Inventory first'
+                      : 'No products in catalog yet'
                     : 'No matching products'}
                 </p>
                 <p className="text-xs text-zinc-400">
                   {products.length === 0
-                    ? 'Once clothes, shoes, or bags are added with sizes and colours, tap any variant here to sell.'
+                    ? canAccessInventory
+                      ? 'Once clothes, shoes, or bags are added with sizes and colours, tap any variant here to sell.'
+                      : 'Ask an Admin or Manager to add products and stock before processing POS sales.'
                     : 'Clear your search or category filter.'}
                 </p>
-                {products.length === 0 && (
+                {products.length === 0 && canAccessInventory && onGoToInventory && (
                   <button
                     type="button"
                     onClick={onGoToInventory}

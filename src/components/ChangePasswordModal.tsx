@@ -43,7 +43,9 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
     currentUser?.providerData?.some((p) => p.providerId === 'password')
   );
 
-  const [tab, setTab] = useState<'lock' | 'fingerprint' | 'account'>('lock');
+  const [tab, setTab] = useState<'lock' | 'fingerprint' | 'account'>(
+    isOwner ? 'lock' : 'fingerprint'
+  );
   const [showPasswords, setShowPasswords] = useState(false);
 
   // Dashboard lock passcode state
@@ -61,9 +63,11 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  if (!isOpen || !isOwner) {
+  if (!isOpen) {
     return null;
   }
+
+  const activeTab = isOwner ? tab : 'fingerprint';
 
   const resetFormState = () => {
     setError(null);
@@ -176,78 +180,84 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
           <div className="flex items-start gap-2.5">
             <KeyRound className="h-5 w-5 text-[#D4AF37] mt-0.5 shrink-0" />
             <div>
-              <p className="text-xs font-medium text-[#D4AF37]">Admin Security</p>
+              <p className="text-xs font-medium text-[#D4AF37]">
+                {isOwner ? 'Admin Security' : 'Personal Security'}
+              </p>
               <h2
                 id="change-password-modal-title"
                 className="font-display text-lg font-semibold text-zinc-50"
               >
-                Change Password / Passcode
+                {isOwner ? 'Password & Fingerprint' : 'Fingerprint Unlock Setup'}
               </h2>
             </div>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            aria-label="Close change password dialog"
+            aria-label="Close security settings dialog"
             className="p-1.5 text-zinc-400 hover:text-zinc-100 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div
-          className={`grid ${hasEmailPasswordProvider ? 'grid-cols-3' : 'grid-cols-2'} border border-zinc-800 bg-[#09090B] p-1 text-xs`}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setTab('lock');
-              setError(null);
-              setSuccess(null);
-            }}
-            className={`py-2 font-medium transition-colors cursor-pointer ${
-              tab === 'lock' ? 'bg-[#D4AF37] text-[#09090B]' : 'text-zinc-400 hover:text-zinc-100'
-            }`}
+        {isOwner && (
+          <div
+            className={`grid ${hasEmailPasswordProvider ? 'grid-cols-3' : 'grid-cols-2'} border border-zinc-800 bg-[#09090B] p-1 text-xs`}
           >
-            Passcode
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTab('fingerprint');
-              setError(null);
-              setSuccess(null);
-            }}
-            className={`py-2 font-medium transition-colors cursor-pointer ${
-              tab === 'fingerprint'
-                ? 'bg-[#D4AF37] text-[#09090B]'
-                : 'text-zinc-400 hover:text-zinc-100'
-            }`}
-          >
-            Fingerprint
-          </button>
-          {hasEmailPasswordProvider && (
             <button
               type="button"
               onClick={() => {
-                setTab('account');
+                setTab('lock');
                 setError(null);
                 setSuccess(null);
               }}
               className={`py-2 font-medium transition-colors cursor-pointer ${
-                tab === 'account'
+                activeTab === 'lock'
                   ? 'bg-[#D4AF37] text-[#09090B]'
                   : 'text-zinc-400 hover:text-zinc-100'
               }`}
             >
-              Sign-In
+              Passcode
             </button>
-          )}
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('fingerprint');
+                setError(null);
+                setSuccess(null);
+              }}
+              className={`py-2 font-medium transition-colors cursor-pointer ${
+                activeTab === 'fingerprint'
+                  ? 'bg-[#D4AF37] text-[#09090B]'
+                  : 'text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              Fingerprint
+            </button>
+            {hasEmailPasswordProvider && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('account');
+                  setError(null);
+                  setSuccess(null);
+                }}
+                className={`py-2 font-medium transition-colors cursor-pointer ${
+                  activeTab === 'account'
+                    ? 'bg-[#D4AF37] text-[#09090B]'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                Sign-In
+              </button>
+            )}
+          </div>
+        )}
 
         {!isOnline && (
           <div className="border border-amber-500/40 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200">
-            Reconnect to the internet to save password changes.
+            Reconnect to the internet to save security changes.
           </div>
         )}
 
@@ -267,7 +277,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
           </div>
         )}
 
-        {tab === 'lock' ? (
+        {activeTab === 'lock' && isOwner ? (
           <form onSubmit={handleLockSubmit} className="space-y-4">
               <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
                 <span>
@@ -385,7 +395,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                 </button>
               </div>
             </form>
-        ) : tab === 'fingerprint' ? (
+        ) : activeTab === 'fingerprint' ? (
           <div className="space-y-4">
             <FingerprintPanel
               isOnline={isOnline}

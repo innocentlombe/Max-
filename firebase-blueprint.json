@@ -85,6 +85,156 @@
         }
       },
       "required": ["email", "role", "createdAt"]
+    },
+    "CustomerFeedback": {
+      "title": "CustomerFeedback",
+      "description": "Customer rating and feedback message submitted from the Online Storefront for Admin review.",
+      "type": "object",
+      "properties": {
+        "customerName": {
+          "type": "string",
+          "description": "Customer display name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Star rating from 1 to 5."
+        },
+        "message": {
+          "type": "string",
+          "description": "Customer feedback message.",
+          "minLength": 3,
+          "maxLength": 1000
+        },
+        "orderRef": {
+          "type": "string",
+          "description": "Optional order reference number.",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "description": "Review status.",
+          "enum": ["new", "reviewed"]
+        },
+        "adminReply": {
+          "type": "string",
+          "description": "Admin review note or response.",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "authorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the submitting customer.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when feedback was submitted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when feedback was last updated."
+        }
+      },
+      "required": [
+        "customerName",
+        "rating",
+        "message",
+        "orderRef",
+        "status",
+        "adminReply",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffAttendance": {
+      "title": "StaffAttendance",
+      "description": "Staff check-in and check-out attendance log with server timestamps recorded in Firestore.",
+      "type": "object",
+      "properties": {
+        "staffUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the staff member.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "staffName": {
+          "type": "string",
+          "description": "Display name of the staff member.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "staffRole": {
+          "type": "string",
+          "description": "Role of the staff member at check-in.",
+          "enum": ["owner", "manager", "cashier", "stock_controller", "viewer"]
+        },
+        "shiftDate": {
+          "type": "string",
+          "description": "Calendar date of the shift in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Current shift attendance state.",
+          "enum": ["checked_in", "checked_out"]
+        },
+        "checkInNote": {
+          "type": "string",
+          "description": "Optional note entered at check-in.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "checkOutNote": {
+          "type": "string",
+          "description": "Optional note entered at check-out.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "checkInAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when staff checked in."
+        },
+        "checkOutAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when staff checked out, or null while currently checked in."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was last updated."
+        }
+      },
+      "required": [
+        "staffUid",
+        "staffName",
+        "staffRole",
+        "shiftDate",
+        "status",
+        "checkInNote",
+        "checkOutNote",
+        "checkInAt",
+        "checkOutAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -99,6 +249,18 @@
         "$ref": "#/entities/AdminUser"
       },
       "description": "Admin role directory keyed by Firebase Auth UID."
+    },
+    "/customer_feedback/{feedbackId}": {
+      "schema": {
+        "$ref": "#/entities/CustomerFeedback"
+      },
+      "description": "Firestore collection for verified Online Storefront customer ratings and feedback messages reviewed by the Admin."
+    },
+    "/staff_attendance/{attendanceId}": {
+      "schema": {
+        "$ref": "#/entities/StaffAttendance"
+      },
+      "description": "Firestore collection for staff check-in and check-out attendance timestamps managed in the Employee module."
     }
   }
 }

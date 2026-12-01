@@ -16,12 +16,13 @@ import { auth, firestoreDb } from '../lib/firebase.ts';
 import { handleFirestoreError, OperationType } from '../lib/firestore-errors.ts';
 import { formatZmw } from '../lib/api.ts';
 import { downloadCsv } from '../lib/csv.ts';
-import type { ProductCategory } from '../types.ts';
 
-export interface FirestoreProduct {
+export type FirestoreProductCategory = 'clothes' | 'shoes' | 'bags';
+
+interface FirestoreProduct {
   id: string;
   name: string;
-  category: ProductCategory;
+  category: FirestoreProductCategory;
   size: string;
   color: string;
   priceZmw: number;
@@ -36,9 +37,9 @@ interface ProductManagementProps {
   isOnline?: boolean;
 }
 
-const CEO_EMAIL = 'innocentlombe727@gmail.com';
+const CEO_EMAIL = 'innowearfashioncollection.zy@gmail.com';
 
-const SIZE_PRESETS: Record<ProductCategory, string[]> = {
+const SIZE_PRESETS: Record<FirestoreProductCategory, string[]> = {
   clothes: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
   shoes: ['38', '39', '40', '41', '42', '43', '44', '45'],
   bags: ['One Size', 'Small', 'Medium', 'Large'],
@@ -56,14 +57,14 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [categoryFilter, setCategoryFilter] = useState<'all' | ProductCategory>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | FirestoreProductCategory>('all');
   const [search, setSearch] = useState('');
 
   // Form State (Add & Edit)
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
-  const [category, setCategory] = useState<ProductCategory>('clothes');
+  const [category, setCategory] = useState<FirestoreProductCategory>('clothes');
   const [size, setSize] = useState('M');
   const [color, setColor] = useState('Black');
   const [priceZmw, setPriceZmw] = useState('');
@@ -102,7 +103,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
             name: String(data.name || ''),
             category: (['clothes', 'shoes', 'bags'].includes(data.category)
               ? data.category
-              : 'clothes') as ProductCategory,
+              : 'clothes') as FirestoreProductCategory,
             size: String(data.size || ''),
             color: String(data.color || ''),
             priceZmw: Number(data.priceZmw || 0),
@@ -448,7 +449,7 @@ export const ProductManagement: React.FC<ProductManagementProps> = ({
               <select
                 value={category}
                 onChange={(e) => {
-                  const next = e.target.value as ProductCategory;
+                  const next = e.target.value as FirestoreProductCategory;
                   setCategory(next);
                   if (!editingId) setSize(SIZE_PRESETS[next][0]);
                 }}

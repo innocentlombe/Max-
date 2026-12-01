@@ -14,6 +14,17 @@
     color: #f4f4f5;
   }
 
+  html.light,
+  html.light body {
+    background-color: #f7f6f2;
+    color: #18181b;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
   h1,
   h2,
   h3,
@@ -28,8 +39,165 @@
   }
 }
 
+/* Light Theme Semantic Surface & Contrast Mapping */
+html.light body :not(.preserve-dark):not(.preserve-dark *) {
+  --tw-ring-offset-color: #f7f6f2;
+}
+
+html.light .bg-\[\#09090B\]:not(.preserve-dark):not(.preserve-dark *),
+html.light .bg-\[\#09090B\]\/95:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #f7f6f2 !important;
+}
+
+html.light .bg-\[\#0D0D10\]:not(.preserve-dark):not(.preserve-dark *),
+html.light .bg-\[\#111114\]:not(.preserve-dark):not(.preserve-dark *),
+html.light .bg-\[\#111114\]\/90:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #ffffff !important;
+}
+
+html.light .bg-\[\#0E0E11\]:not(.preserve-dark):not(.preserve-dark *),
+html.light .bg-\[\#16161B\]:not(.preserve-dark):not(.preserve-dark *),
+html.light .hover\:bg-\[\#16161B\]:hover:not(.preserve-dark):not(.preserve-dark *),
+html.light .hover\:bg-\[\#16161B\]\/80:hover:not(.preserve-dark):not(.preserve-dark *),
+html.light .hover\:bg-\[\#16161B\]\/70:hover:not(.preserve-dark):not(.preserve-dark *),
+html.light .hover\:bg-\[\#16161B\]\/60:hover:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #f1eee7 !important;
+}
+
+html.light .bg-zinc-900:not(.preserve-dark):not(.preserve-dark *),
+html.light .bg-zinc-900\/70:not(.preserve-dark):not(.preserve-dark *),
+html.light .hover\:bg-zinc-900\/70:hover:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #efece4 !important;
+}
+
+html.light .bg-zinc-800:not(.preserve-dark):not(.preserve-dark *),
+html.light .bg-zinc-800\/70:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #e4e0d5 !important;
+}
+
+html.light .border-zinc-800:not(.preserve-dark):not(.preserve-dark *),
+html.light .border-zinc-800\/90:not(.preserve-dark):not(.preserve-dark *),
+html.light .border-zinc-800\/80:not(.preserve-dark):not(.preserve-dark *),
+html.light .divide-zinc-800 > :not(:first-child),
+html.light .divide-zinc-800\/80 > :not(:first-child) {
+  border-color: #e2dfd7 !important;
+}
+
+html.light .border-zinc-700:not(.preserve-dark):not(.preserve-dark *),
+html.light .hover\:border-zinc-700:hover:not(.preserve-dark):not(.preserve-dark *) {
+  border-color: #cfc9bc !important;
+}
+
+html.light .text-zinc-50:not(.preserve-dark):not(.preserve-dark *) {
+  color: #09090b !important;
+}
+
+html.light .text-zinc-100:not(.preserve-dark):not(.preserve-dark *),
+html.light .hover\:text-zinc-100:hover:not(.preserve-dark):not(.preserve-dark *),
+html.light .hover\:text-zinc-50:hover:not(.preserve-dark):not(.preserve-dark *) {
+  color: #18181b !important;
+}
+
+html.light .text-zinc-200:not(.preserve-dark):not(.preserve-dark *),
+html.light .hover\:text-zinc-200:hover:not(.preserve-dark):not(.preserve-dark *) {
+  color: #27272a !important;
+}
+
+html.light .text-zinc-300:not(.preserve-dark):not(.preserve-dark *) {
+  color: #3f3f46 !important;
+}
+
+html.light .text-zinc-400:not(.preserve-dark):not(.preserve-dark *) {
+  color: #52525b !important;
+}
+
+html.light .text-zinc-500:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-zinc-600:not(.preserve-dark):not(.preserve-dark *) {
+  color: #71717a !important;
+}
+
+html.light .text-\[\#F3E5AB\]:not(.preserve-dark):not(.preserve-dark *),
+html.light .hover\:text-\[\#F3E5AB\]:hover:not(.preserve-dark):not(.preserve-dark *) {
+  color: #7c5d0f !important;
+}
+
+html.light .text-\[\#D4AF37\]:not(.preserve-dark):not(.preserve-dark *) {
+  color: #9a7410 !important;
+}
+
+html.light .text-emerald-400:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-emerald-300:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-emerald-200:not(.preserve-dark):not(.preserve-dark *) {
+  color: #047857 !important;
+}
+
+html.light .bg-emerald-950\/25:not(.preserve-dark):not(.preserve-dark *),
+html.light .bg-emerald-950\/30:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #ecfdf5 !important;
+}
+
+html.light .text-amber-300:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-amber-400:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-amber-200:not(.preserve-dark):not(.preserve-dark *) {
+  color: #b45309 !important;
+}
+
+html.light .bg-amber-950\/20:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #fffbeb !important;
+}
+
+html.light .text-red-400:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-red-300:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-red-200:not(.preserve-dark):not(.preserve-dark *),
+html.light .text-red-100:not(.preserve-dark):not(.preserve-dark *) {
+  color: #b91c1c !important;
+}
+
+html.light .bg-red-950\/30:not(.preserve-dark):not(.preserve-dark *),
+html.light .bg-red-950\/50:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #fef2f2 !important;
+}
+
+/* Keep primary gold action buttons crisp in both themes */
+html.light .bg-\[\#D4AF37\] {
+  background-color: #d4af37 !important;
+  color: #09090b !important;
+}
+
+html.light .bg-\[\#D4AF37\] * {
+  color: #09090b !important;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@keyframes innowearPopupIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(24px, -8px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-popup-in {
+  animation: innowearPopupIn 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes innowearLoadSweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(260%, 0, 0);
+  }
+}
+
+.animate-load-sweep {
+  animation: innowearLoadSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
